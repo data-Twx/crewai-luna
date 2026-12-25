@@ -165,6 +165,63 @@ class TuiTests(unittest.IsolatedAsyncioTestCase):
                 await pilot.press("enter")
                 await pilot.pause()
 
+    async def test_auto_resume_reopened_project_and_copy(self):
+        import json
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = EquipeStore(tmp)
+            store.ensure_structure()
+            store.write_mission("Reprendre le projet existant")
+            store.write_etat({"mission": "BLOQUEE", "phase": "BLOQUEE", "coordinateur": "bloque",
+                              "cree_utc": "2026-01-01T00:00:00Z", "maj_utc": "2026-01-01T00:00:00Z"})
+            # Un PID mort dans RUN_STATE ne doit pas bloquer la reprise
+            store.path("RUN_STATE.json").write_text(json.dumps({"running": True, "pid": 999999}), encoding="utf-8")
+            app = self._app(tmp)
+            self.assertFalse(app._worker_alive())
+            with mock.patch.object(app, "_start_mission") as start:
+                async with app.run_test(size=(140, 40)) as pilot:
+                    await pilot.pause(0.2)
+                    start.assert_called_once_with("", fresh=False)
+                    # Copie de l'onglet actif (Chat après /help) et de la sélection
+                    inp = app.query_one("#prompt", Input)
+                    inp.value = "/help"
+                    await pilot.press("enter")
+                    await pilot.pause()
+                    with mock.patch.object(app, "copy_to_clipboard") as cp:
+                        app.action_copy_tab()
+                        cp.assert_called_once()
+                        copied = cp.call_args[0][0]
+                        self.assertIn("Commandes Luna TUI", copied)
+                        self.assertIn("Ctrl+Y", copied)
+                    with mock.patch.object(app, "copy_to_clipboard") as cp, \
+                            mock.patch.object(app.screen, "get_selected_text", return_value="texte sélectionné"):
+                        app.action_copy_selection()
+                        cp.assert_called_once_with("texte sélectionné")
+                    with mock.patch.object(app, "copy_to_clipboard") as cp, \
+                            mock.patch.object(app.screen, "get_selected_text", return_value=None):
+                        app.action_copy_selection()
+                        cp.assert_not_called()
+                    # Onglet Flux copiable aussi
+                    app.action_show_tab("flow")
+                    await pilot.pause()
+                    with mock.patch.object(app, "copy_to_clipboard") as cp:
+                        app.action_copy_tab()
+                        cp.assert_called_once()
+                        self.assertIn("coordinateur", cp.call_args[0][0])
+
+    async def test_no_auto_resume_when_mission_terminated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = EquipeStore(tmp)
+            store.ensure_structure()
+            store.write_mission("Mission déjà finie")
+            store.write_etat({"mission": "TERMINEE", "phase": "FIN", "coordinateur": "inactif",
+                              "cree_utc": "2026-01-01T00:00:00Z", "maj_utc": "2026-01-01T00:00:00Z"})
+            app = self._app(tmp)
+            with mock.patch.object(app, "_start_mission") as start:
+                async with app.run_test(size=(140, 40)) as pilot:
+                    await pilot.pause(0.2)
+                    start.assert_not_called()
+
     async def test_approve_and_reject_commands(self):
         from equipe.store import TaskSheet
 

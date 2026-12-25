@@ -4,7 +4,9 @@ Utilisable comme un OpenCode très basique :
 - taper une mission quand l'équipe est au repos → lance la mission dans le projet courant ;
 - taper un message pendant qu'une mission tourne → l'envoie au coordinateur (chat humain) ;
 - commandes `/…` pour tout piloter : projet, mode, pause/reprise, stop, git, fichiers, nano, shell, chat, aide.
-- navigation par onglets (F1–F5) : Flux, Journal, Chat, Fichiers, Git.
+- navigation par onglets (F1–F6) : Flux, Journal, Chat, Fichiers, Git, MCP.
+- copie : glisser pour sélectionner + Ctrl+C, ou Ctrl+Y pour copier tout l'onglet actif.
+- réouverture : une mission non terminée dans le dossier est reprise automatiquement.
 
 Le runner tourne en sous-processus (`main.py run ...`) et le TUI observe `.equipe/` en temps réel.
 """
@@ -74,6 +76,8 @@ HELP_TEXT = """Commandes Luna TUI
     /mcp add memoire-partagee | agentswired   modèles prêts à l'emploi
     /mcp remove <nom>       retirer un serveur MCP
 Touches : F1 Flux · F2 Journal · F3 Chat · F4 Fichiers · F5 Git · F6 MCP · Ctrl+R rafraîchir · Ctrl+P pause · Ctrl+S shell
+Copie : glisser la souris pour sélectionner puis Ctrl+C · Ctrl+Y copier tout l'onglet actif
+Réouverture : si une mission non terminée existe dans ce dossier, elle est reprise automatiquement
 """
 
 
@@ -150,6 +154,8 @@ class LunaTUI(App):
         Binding("ctrl+p", "toggle_pause", "Pause/Reprendre", priority=True),
         Binding("ctrl+s", "open_shell", "Shell", priority=True),
         Binding("ctrl+r", "force_refresh", "Rafraîchir", priority=True),
+        Binding("ctrl+c,super+c", "copy_selection", "Copier sélection", priority=True, show=False),
+        Binding("ctrl+y", "copy_tab", "Copier onglet", priority=True),
         Binding("f1", "show_tab('flow')", "Flux"),
         Binding("f2", "show_tab('journal')", "Journal"),
         Binding("f3", "show_tab('chat')", "Chat"),
@@ -197,15 +203,63 @@ class LunaTUI(App):
     def store(self) -> EquipeStore:
         return EquipeStore(self.project_dir)
 
+    def _pid_alive(self, pid: Any) -> bool:
+        """Vérifie qu'un PID de runner CrewAI existe encore (évite les faux états 'running')."""
+        try:
+            pid = int(pid or 0)
+        except (TypeError, ValueError):
+            return False
+        if pid <= 0:
+            return False
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            return False
+        try:
+            raw = Path(f"/proc/{pid}/cmdline").read_bytes().decode("utf-8", errors="replace")
+            if raw and "main.py" not in raw:
+                return False
+        except OSError:
+            pass
+        return True
+
     def _worker_alive(self) -> bool:
         if self.proc is not None and self.proc.poll() is None:
             return True
         try:
             if self.store.exists():
-                return bool(_read_json(self.store.path("RUN_STATE.json")).get("running"))
+                rs = _read_json(self.store.path("RUN_STATE.json"))
+                if not rs.get("running"):
+                    return False
+                pid = rs.get("pid")
+                return self._pid_alive(pid) if pid else False
         except Exception:
             pass
         return False
+
+    def _maybe_auto_resume(self) -> None:
+        """À l'ouverture du TUI : reprend automatiquement une mission non terminée du dossier."""
+        if self._worker_alive():
+            return
+        store = self.store
+        if not store.exists():
+            return
+        try:
+            mission = store.read_mission_text().strip()
+        except Exception:
+            return
+        if not mission or "<à remplir>" in mission:
+            return
+        try:
+            etat = store.read_etat()
+        except Exception:
+            etat = {}
+        statut = (etat.get("mission") or "").upper()
+        if statut == "TERMINEE":
+            return
+        if statut in ("", "A_INITIALISER", "EN_COURS", "ANNULEE", "BLOQUEE", "EN_PAUSE"):
+            self.notify_ok(f"Mission existante ({statut or 'EN_COURS'}) — reprise automatique…")
+            self._start_mission("", fresh=False)
 
     def _child_env(self) -> dict[str, str]:
         env = os.environ.copy()
@@ -254,6 +308,7 @@ class LunaTUI(App):
         self._tui_ready = True
         self.refresh_state(force=True)
         self.set_interval(0.6, self._tick)
+        self.call_after_refresh(self._maybe_auto_resume)
 
     # ------------------------------------------------------------------ polling
     def _tick(self) -> None:
@@ -268,6 +323,71 @@ class LunaTUI(App):
             self.query_one("#tabs", TabbedContent).active = tab
         except Exception:
             pass
+
+    # ------------------------------------------------------------------ copie
+    def _widget_plain_text(self, selector: str) -> str:
+        try:
+            widget = self.query_one(selector)
+        except Exception:
+            return ""
+        if isinstance(widget, RichLog):
+            parts = []
+            for line in widget.lines:
+                text = getattr(line, "text", None)
+                parts.append((text if text is not None else str(line)).rstrip())
+            return "\n".join(parts)
+        if isinstance(widget, Static):
+            try:
+                return str(widget.visual.plain)
+            except Exception:
+                return str(getattr(widget, "renderable", "") or "")
+        if isinstance(widget, OptionList):
+            lines = []
+            for opt in widget.options:
+                prompt = getattr(opt, "prompt", opt)
+                lines.append(str(getattr(prompt, "plain", prompt)))
+            return "\n".join(lines)
+        return ""
+
+    def _tab_text(self, tab: str) -> str:
+        if tab == "flow":
+            blocks = [self._widget_plain_text("#agents_box"), self._widget_plain_text("#tasks_log")]
+        elif tab == "journal":
+            blocks = [self._widget_plain_text("#journal_log")]
+        elif tab == "chat":
+            blocks = [self._widget_plain_text("#chat_log")]
+        elif tab == "files":
+            blocks = [self._widget_plain_text("#files_list"), self._widget_plain_text("#files_hint")]
+        elif tab == "git":
+            blocks = [self._widget_plain_text("#git_info"), self._widget_plain_text("#git_diff")]
+        elif tab == "mcp":
+            blocks = [self._widget_plain_text("#mcp_log")]
+        else:
+            blocks = []
+        return "\n\n".join(b.strip("\n") for b in blocks if b and b.strip())
+
+    def action_copy_tab(self) -> None:
+        try:
+            tab = str(self.query_one("#tabs", TabbedContent).active or "flow")
+        except Exception:
+            tab = "flow"
+        text = self._tab_text(tab).strip()
+        if not text:
+            self.notify("Rien à copier dans cet onglet.", timeout=4)
+            return
+        self.copy_to_clipboard(text)
+        self.notify_ok(f"Onglet {tab} copié ({len(text)} caractères) — colle avec Ctrl+V / clic droit")
+
+    def action_copy_selection(self) -> None:
+        try:
+            text = self.screen.get_selected_text() or ""
+        except Exception:
+            text = ""
+        if not text:
+            self.notify("Aucune sélection — glisse la souris pour sélectionner du texte, ou Ctrl+Y pour copier l'onglet actif.", timeout=5)
+            return
+        self.copy_to_clipboard(text)
+        self.notify_ok(f"Sélection copiée ({len(text)} caractères)")
 
     # ------------------------------------------------------------------ rendering
     def refresh_state(self, force: bool = False) -> None:
@@ -556,9 +676,9 @@ class LunaTUI(App):
         if paused:
             msg = "⏸ EN PAUSE — tape tes consignes puis Entrée (elles partiront à la reprise), /resume ou Ctrl+P pour reprendre, /stop pour arrêter"
         elif running:
-            msg = "▶ Mission en cours — tape un message puis Entrée pour le coordinateur · Ctrl+P pause · /stop arrêter"
+            msg = "▶ Mission en cours — tape un message puis Entrée pour le coordinateur · Ctrl+P pause · /stop arrêter · Ctrl+Y copier l'onglet"
         else:
-            msg = "Au repos — tape une mission puis Entrée (lance l'équipe) · /help commandes · F1–F5 onglets · /quit"
+            msg = "Au repos — tape une mission puis Entrée · /help commandes · F1–F6 onglets · glisser + Ctrl+C ou Ctrl+Y copier · /quit"
         self.query_one("#hint_footer", Static).update(f"[dim]{escape(msg)}[/dim]")
 
     def _write_system(self, text: str, error: bool = False) -> None:

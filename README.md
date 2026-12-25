@@ -228,7 +228,8 @@ crewai dashboard --project /mon/projet                        # (ou run, demo, i
 
 - **Principe** : au repos, tape une **mission** puis Entrée → elle démarre dans le projet (fresh) ; pendant une mission, tape simplement un **message** puis Entrée → il part au coordinateur (chat humain, traité au prochain cycle). Le runner tourne en sous-processus, le TUI observe `.equipe/` en temps réel (rafraîchissement 0,6 s).
 - **Onglets** : `F1` Flux (agents + tâches + tests + validation humaine), `F2` Journal, `F3` Chat coordinateur, `F4` Fichiers (Entrée = `nano --view` lecture seule), `F5` Git (état, branches, commits, diff), `F6` MCP (serveurs du projet + modèles `memoire-partagee`/`agentswired` ; `/mcp` l'ouvre).
-- **Touches** : `Ctrl+P` Pause/Reprendre (pause coopérative), `Ctrl+S` shell bash interactif dans le projet (suspend le TUI, `exit` pour revenir), `Ctrl+R` rafraîchir, `Ctrl+Q` quitter (arrête proprement la mission gérée).
+- **Touches** : `Ctrl+P` Pause/Reprendre (pause coopérative), `Ctrl+S` shell bash interactif dans le projet (suspend le TUI, `exit` pour revenir), `Ctrl+R` rafraîchir, `Ctrl+C` copier la sélection souris, `Ctrl+Y` copier tout l'onglet actif, `Ctrl+Q` quitter (arrête proprement la mission gérée).
+- **Reprise à la réouverture** : relancer `crewai` dans un dossier avec une mission non terminée (`EN_COURS`, `ANNULEE`, `BLOQUEE`, `EN_PAUSE`, `A_INITIALISER`) reprend automatiquement la mission sans archiver `.equipe/` ; une mission `TERMINEE` n'est pas relancée.
 - **Bouton GitHub** : en bas à droite de la saisie, `💻 Local seul` ↔ `🌐 GitHub (privé)` ; activé, le prochain `/project` ou `/new` crée aussi le dépôt GitHub privé et pousse le commit initial.
 - **Commandes** (`/help` en jeu) :
   - Mission/chat : `/run <mission>`, `/continue`, `/chat <texte>`, `/pause`, `/resume`, `/stop`, `/mode [cockpit|atelier|amiral]`, `/approve <T-XXXX> [commentaire]`, `/reject <T-XXXX> [commentaire]`.
@@ -353,12 +354,12 @@ cd crewai_equipe
 - `test_git_tools.py` : initialisation, identité/exclusions, commits, diff, branches, fusion, revert, push vers un remote bare, branche de mission et commits ciblés par tranche.
 - `test_modes.py` : Git automatique du runner (branche + commits par tranche), chat humain → prompt coordinateur → réponse, pause/reprise réelle pendant une mission, endpoints `/api/git*`, `/api/chat`, `/api/run/pause`, page `/shell`, **mode cockpit** (Git manuel sans commits auto), **mode amiral** (validation humaine obligatoire des 3 tâches), API `/api/mode` et `/api/tasks/{id}/approval`.
 
-- `test_tui.py` : application Luna TUI testée sans terminal réel (`run_test` Textual) — onglets/composants, `/mode`, `/help`, `/chat`, `/project` (création), lancement d'une mission démo par simple saisie et attente `TERMINEE`, `/git init` + `/git commit` + `/git diff`, `/approve` et `/reject` (validation humaine), bouton GitHub + création de projet, commandes `/mcp`.
+- `test_tui.py` : application Luna TUI testée sans terminal réel (`run_test` Textual) — onglets/composants, `/mode`, `/help`, `/chat`, `/project` (création), lancement d'une mission démo par simple saisie et attente `TERMINEE`, `/git init` + `/git commit` + `/git diff`, `/approve` et `/reject` (validation humaine), bouton GitHub + création de projet, commandes `/mcp`, reprise automatique à la réouverture (mission non terminée, PID obsolète, mission `TERMINEE` non relancée), copie d'onglet et de sélection.
 - `test_github_tools.py` : noms de dépôt, résolution du jeton, payload API, création + commit initial + remote + push simulé, projet vide (`--allow-empty`), absence de jeton, push en échec (dépôt distant partiel), remote `origin` déjà présent refusé.
 - `test_mcp_tools.py` : `opencode.json` — ajout local/remote, remplacement, suppression, modèles `memoire-partagee`/`agentswired`, validations et préservation des autres clés.
 - `test_launcher.py` : la commande `crewai` lance l'aide TUI et route `dashboard`/`run`/etc. vers `main.py`.
 
-Résultat attendu : `Ran 48 tests ... OK` (les warnings de dépréciation CrewAI sont normaux).
+Résultat attendu : `Ran 50 tests ... OK` (les warnings de dépréciation CrewAI sont normaux).
 
 ---
 

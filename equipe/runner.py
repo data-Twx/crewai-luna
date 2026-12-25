@@ -835,6 +835,10 @@ class TeamRunner:
             store.path("PAUSE").unlink()
         except FileNotFoundError:
             pass
+        try:
+            store.path("BLOCAGE.md").unlink()
+        except FileNotFoundError:
+            pass
         self.recover_previous_run()
         self.memory_block = self.load_memory_context()
         if self.settings.git_enabled:

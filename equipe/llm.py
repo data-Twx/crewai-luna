@@ -45,7 +45,8 @@ def build_crew_llm(settings: Settings):
         base_url=settings.base_url or None,
         api_key=settings.effective_api_key,
         temperature=settings.temperature,
-        max_tokens=settings.max_tokens,
+        # gpt-6-luna (et les modèles OpenAI récents) refusent max_tokens → max_completion_tokens
+        max_completion_tokens=settings.max_tokens,
         reasoning_effort=settings.reasoning_effort,
     )
 

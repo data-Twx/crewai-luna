@@ -96,11 +96,17 @@ L'historique de commandes n'est pas persistant (relance `/help` pour la liste).
 | `Ctrl+P` | **Pause / Reprendre** (pause coopérative : le runner s'arrête au prochain point sûr, fichier `.equipe/PAUSE`) |
 | `Ctrl+S` | Ouvrir un **shell bash** interactif dans le projet (le TUI se suspend ; `exit` pour revenir) — refusé si une mission tourne |
 | `Ctrl+R` | Rafraîchir immédiatement tous les panneaux |
+| `Ctrl+C` / `Super+C` | Copier le texte sélectionné à la souris (glisser sur l'onglet Flux, Chat, etc.) |
+| `Ctrl+Y` | Copier tout le contenu de l'onglet actif (Flux, Journal, Chat, Fichiers, Git, MCP) dans le presse-papiers |
 | `Ctrl+Q` | Quitter (arrête proprement la mission gérée : `STOP` + `SIGINT`) |
 | `Entrée` (dans Fichiers) | Ouvrir le fichier sélectionné dans `nano --view` (lecture seule) |
 | `↑` / `↓` | Naviguer dans la liste des fichiers (onglet Fichiers) ou l'historique du champ de saisie |
 
 Le TUI sonde `.equipe/` toutes les **0,6 s** ; inutile de rafraîchir à la main sauf blocage perçu.
+
+**Copier** : glisser la souris pour sélectionner du texte dans n'importe quel onglet puis `Ctrl+C`, ou `Ctrl+Y` pour copier tout l'onglet actif (coller avec `Ctrl+V` ou clic droit du terminal).
+
+**Réouverture / reprise automatique** : en lançant `crewai` dans un dossier qui contient déjà une mission non terminée (états `EN_COURS`, `A_INITIALISER`, `ANNULEE`, `BLOQUEE`, `EN_PAUSE`), le TUI relance automatiquement le runner en mode reprise (`--continue` implicite, sans archiver `.equipe/`) ; une mission `TERMINEE` n'est pas relancée. Si le `pid` enregistré dans `RUN_STATE.json` n'existe plus, l'état `running` est considéré comme obsolète et la mission est reprise.
 
 ---
 
@@ -278,7 +284,7 @@ cd /home/datatwix/devellopement/promptmanager/crewai_equipe
 ```
 
 `tests/test_tui.py` vérifie sans terminal réel (Textual `run_test`) : composition des onglets/en-tête, `/mode`, `/help`, `/chat`, `/project` (création du répertoire + `.equipe`), lancement d'une mission démo par simple saisie jusqu'à `TERMINEE`, `/git init` + `/git commit` + `/git diff`, `/approve` et `/reject`, bouton GitHub + création de projet (mock), commandes `/mcp` (ajout/retrait/modèle).
-La suite complète (`discover -s tests`) compte **48 tests** (dont `test_github_tools.py`, `test_mcp_tools.py`, `test_launcher.py` pour la commande `crewai`).
+La suite complète (`discover -s tests`) compte **50 tests** (dont `test_github_tools.py`, `test_mcp_tools.py`, `test_launcher.py` pour la commande `crewai`).
 
 ---
 

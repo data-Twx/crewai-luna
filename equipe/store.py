@@ -262,7 +262,7 @@ class EquipeStore:
         elif not self.read_mission_text().strip() or "<à remplir>" in self.read_mission_text():
             raise ValueError("Mission absente : fournissez --mission, --mission-file ou remplissez .equipe/MISSION.md")
         etat = self.read_etat()
-        if etat.get("mission") in ("A_INITIALISER", "", "ANNULEE") or fresh:
+        if etat.get("mission") in ("A_INITIALISER", "", "ANNULEE", "BLOQUEE", "EN_COURS", "EN_PAUSE") or fresh:
             etat.update({
                 "mission": "EN_COURS", "phase": "INIT", "cree_utc": now_utc(), "maj_utc": now_utc(),
                 "mode": mode_label,
