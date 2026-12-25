@@ -30,6 +30,9 @@ class LauncherTests(unittest.TestCase):
             res = subprocess.run([str(wrapper), "dashboard", "--help"], cwd=tmp, capture_output=True, text=True, timeout=40)
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertIn("dashboard", res.stdout.lower())
+            res_key = subprocess.run([str(wrapper), "set-key", "--help"], cwd=tmp, capture_output=True, text=True, timeout=40)
+            self.assertEqual(res_key.returncode, 0, res_key.stderr)
+            self.assertIn("--from-env", res_key.stdout)
 
 
 if __name__ == "__main__":

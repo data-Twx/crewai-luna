@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -27,6 +28,42 @@ MODE_LABELS = {"cockpit": "Cockpit — Git manuel", "atelier": "Atelier — Git 
 
 def _env(name: str, default: str = "") -> str:
     return (os.environ.get(name) or default).strip()
+
+
+def persist_env_key(key: str, env_path: Path | None = None) -> Path:
+    """Enregistre OPENAI_API_KEY dans le .env local (chmod 600, ignoré par Git). Ne renvoie jamais la clé."""
+    value = (key or "").strip()
+    if not value:
+        raise ValueError("Clé vide.")
+    if any(ch in value for ch in ("\n", "\r", "\x00")):
+        raise ValueError("Clé invalide (caractère de contrôle).")
+    path = Path(env_path) if env_path is not None else (BASE_DIR / ".env")
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    replaced = False
+    out: list[str] = []
+    for line in lines:
+        if re.match(r"^OPENAI_API_KEY=", line):
+            if not replaced:
+                out.append(f"OPENAI_API_KEY={value}")
+                replaced = True
+            # supprime les doublons éventuels
+        else:
+            out.append(line)
+    if not replaced:
+        out.append(f"OPENAI_API_KEY={value}")
+    text = "\n".join(out).rstrip("\n") + "\n"
+    tmp = path.with_name(path.name + ".tmp-luna")
+    tmp.write_text(text, encoding="utf-8")
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
+    os.replace(tmp, path)
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+    return path
 
 
 def _tools_from_env() -> dict[str, str]:

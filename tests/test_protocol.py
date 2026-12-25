@@ -12,7 +12,7 @@ from equipe.llm import LLMConfigError, validate_llm_settings
 from equipe.runner import patterns_overlap, command_is_forbidden, normalize_test_command, TeamRunner
 from equipe.prompts import coder_description
 from equipe.schemas import CoordinatorDecision, ReassignDecision, normalize_coordinator_payload, normalize_coder_payload
-from equipe.settings import Settings
+from equipe.settings import Settings, persist_env_key
 from equipe.store import EquipeStore, TaskSheet
 
 
@@ -71,6 +71,31 @@ class StoreTests(unittest.TestCase):
             self.assertEqual(normalize_test_command("grep -q x fichier"), "grep -q x fichier")
         with mock.patch("equipe.runner.shutil.which", return_value="/usr/bin/python"):
             self.assertEqual(normalize_test_command("python -V"), "python -V")
+
+    def test_persist_env_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / ".env"
+            env.write_text("LLM_MODEL=gpt-6-luna\nOPENAI_API_KEY=\nAUTRE=1\n", encoding="utf-8")
+            out = persist_env_key("sk-test-persist", env)
+            self.assertEqual(out, env)
+            text = env.read_text(encoding="utf-8")
+            self.assertIn("OPENAI_API_KEY=sk-test-persist", text)
+            self.assertIn("LLM_MODEL=gpt-6-luna", text)
+            self.assertIn("AUTRE=1", text)
+            self.assertEqual(text.count("OPENAI_API_KEY="), 1)
+            self.assertEqual(env.stat().st_mode & 0o777, 0o600)
+            persist_env_key("sk-new-value", env)
+            text = env.read_text(encoding="utf-8")
+            self.assertIn("OPENAI_API_KEY=sk-new-value", text)
+            self.assertNotIn("sk-test-persist", text)
+            self.assertEqual(text.count("OPENAI_API_KEY="), 1)
+            env2 = Path(tmp) / "new.env"
+            persist_env_key("sk-only", env2)
+            self.assertEqual(env2.read_text(encoding="utf-8").strip(), "OPENAI_API_KEY=sk-only")
+            with self.assertRaises(ValueError):
+                persist_env_key("   ", env)
+            with self.assertRaises(ValueError):
+                persist_env_key("abc\ndef", env)
 
     def test_reassign_blocked_task_requeues_it(self):
         self.store.ensure_structure()

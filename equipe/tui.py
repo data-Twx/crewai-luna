@@ -325,8 +325,8 @@ class LunaTUI(App):
         if not self.settings.base_url and not self.settings.api_key:
             self._write_system(
                 "⚠ Configuration LLM incomplète : ni LLM_BASE_URL ni OPENAI_API_KEY/LLM_API_KEY. "
-                "Exporte OPENAI_API_KEY dans le terminal qui lance `crewai` (ou renseigne crewai_equipe/.env), "
-                "puis relance. Détails dans l'onglet F7 Logs.",
+                "Enregistre la clé une fois avec `crewai set-key --from-env` (ou `crewai set-key`), puis relance. "
+                "Détails dans l'onglet F7 Logs.",
                 error=True,
             )
         self.set_interval(0.8, self._tick)

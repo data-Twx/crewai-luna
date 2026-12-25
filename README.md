@@ -104,6 +104,8 @@ Règles de résolution :
 
 Pour un serveur compatible OpenAI local (vLLM, Ollama, LiteLLM, etc.) qui sert `gpt-6-luna`, `LLM_BASE_URL=http://127.0.0.1:11434/v1` et aucune clé suffisent.
 
+Clé persistante : `crewai set-key --from-env` (depuis un terminal où `OPENAI_API_KEY` est définie) ou `crewai set-key` (saisie masquée) l'enregistre dans `crewai_equipe/.env` (chmod 600, ignoré par Git) ; elle est ensuite lue automatiquement par tous les lancements de `crewai`, même dans un nouveau terminal.
+
 Outils (optionnel) : le `.env` peut lister les chemins absolus des compilateurs/interpréteurs détectés (`TOOL_PYTHON3=/usr/bin/python3`, `TOOL_NODE=…`, `TOOL_NPM=…`, `TOOL_CARGO=…`, `TOOL_RUSTC=…`, `TOOL_GCC=…`, `TOOL_GXX=…`, `TOOL_GIT=…`, `TOOL_BASH=…`) ; ils sont injectés dans les prompts coordinateur/codeur pour choisir des commandes de test exécutables (`python3`, pas `python`).
 
 Autres réglages : `TEAM_MAX_CYCLES=40`, `TEAM_COMMAND_TIMEOUT=120`, `TEAM_CYCLE_PAUSE=0.5`, `TEAM_MAX_FILE_CHARS=60000`, `LLM_TEMPERATURE=1` (gpt-6-luna n'accepte que 1), `LLM_REASONING_EFFORT=high`, `LLM_MAX_TOKENS=4096`, `LLM_MAX_RETRIES=2`, `DASHBOARD_HOST=127.0.0.1`, `DASHBOARD_PORT=8787`.
@@ -361,7 +363,7 @@ cd crewai_equipe
 - `test_mcp_tools.py` : `opencode.json` — ajout local/remote, remplacement, suppression, modèles `memoire-partagee`/`agentswired`, validations et préservation des autres clés.
 - `test_launcher.py` : la commande `crewai` lance l'aide TUI et route `dashboard`/`run`/etc. vers `main.py`.
 
-Résultat attendu : `Ran 53 tests ... OK` (les warnings de dépréciation CrewAI sont normaux).
+Résultat attendu : `Ran 54 tests ... OK` (les warnings de dépréciation CrewAI sont normaux).
 
 ---
 

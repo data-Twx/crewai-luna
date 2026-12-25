@@ -107,7 +107,7 @@ Le TUI sonde `.equipe/` toutes les **0,8 s** ; inutile de rafraîchir à la main
 
 **Copier** : `Ctrl+Y` (ou `/copy`) copie tout l'onglet actif, sans sélection préalable — le plus fiable. Pour une portion précise : glisser la souris — ou **Shift+glisser** si ton terminal capture le glisser pour sa propre sélection — puis `Ctrl+C` (ou le copier natif du terminal). Coller avec `Ctrl+V` / clic droit.
 
-**Chat sans retour ?** Vérifie l'onglet **F7 Logs** : si le runner affiche `Configuration LLM incomplète`, `OPENAI_API_KEY` n'était pas exportée dans le terminal qui a lancé `crewai` (ou `LLM_BASE_URL` est vide). Exporte la clé dans ce terminal puis relance `crewai`.
+**Chat sans retour ?** Vérifie l'onglet **F7 Logs** : si le runner affiche `Configuration LLM incomplète`, `OPENAI_API_KEY` n'était pas exportée dans le terminal qui a lancé `crewai` (ou `LLM_BASE_URL` est vide). Pour une clé persistante : `crewai set-key --from-env` (ou `crewai set-key`, saisie masquée) l'écrit dans `crewai_equipe/.env` (chmod 600, ignoré par Git), puis relance `crewai`.
 
 **Réouverture / reprise automatique** : en lançant `crewai` dans un dossier qui contient déjà une mission non terminée (états `EN_COURS`, `A_INITIALISER`, `ANNULEE`, `BLOQUEE`, `EN_PAUSE`), le TUI relance automatiquement le runner en mode reprise (`--continue` implicite, sans archiver `.equipe/`) ; une mission `TERMINEE` n'est pas relancée. Si le `pid` enregistré dans `RUN_STATE.json` n'existe plus, l'état `running` est considéré comme obsolète et la mission est reprise. Un message tapé dans le chat alors que la mission n'est pas terminée mais que le runner est arrêté est enregistré **et** relance la mission.
 
@@ -289,7 +289,7 @@ cd /home/datatwix/devellopement/promptmanager/crewai_equipe
 ```
 
 `tests/test_tui.py` vérifie sans terminal réel (Textual `run_test`) : composition des onglets/en-tête, `/mode`, `/help`, `/chat`, `/project` (création du répertoire + `.equipe`), lancement d'une mission démo par simple saisie jusqu'à `TERMINEE`, `/git init` + `/git commit` + `/git diff`, `/approve` et `/reject`, bouton GitHub + création de projet (mock), commandes `/mcp` (ajout/retrait/modèle).
-La suite complète (`discover -s tests`) compte **53 tests** (dont `test_github_tools.py`, `test_mcp_tools.py`, `test_launcher.py` pour la commande `crewai`).
+La suite complète (`discover -s tests`) compte **54 tests** (dont `test_github_tools.py`, `test_mcp_tools.py`, `test_launcher.py` pour la commande `crewai`).
 
 ---
 

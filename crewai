@@ -20,7 +20,7 @@ fi
 
 if [ "$#" -gt 0 ]; then
   case "$1" in
-    dashboard|run|demo|init|check-llm|tui|ui)
+    dashboard|run|demo|init|check-llm|set-key|tui|ui)
       exec "$PY" "$ROOT/main.py" "$@"
       ;;
   esac

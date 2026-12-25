@@ -11,13 +11,15 @@ Exemples :
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
+import os
 import sys
 from pathlib import Path
 
 from equipe.llm import LLMConfigError, langchain_preflight, validate_llm_settings
 from equipe.runner import TeamRunner
-from equipe.settings import Settings
+from equipe.settings import Settings, persist_env_key
 from equipe.store import EquipeStore
 
 
@@ -111,6 +113,43 @@ def cmd_run(args) -> int:
     return code
 
 
+def cmd_set_key(args) -> int:
+    """Enregistre durablement OPENAI_API_KEY dans crewai_equipe/.env (sans l'afficher)."""
+    key = ""
+    if getattr(args, "from_env", False):
+        key = (os.environ.get("OPENAI_API_KEY") or "").strip()
+        if not key:
+            print("OPENAI_API_KEY est absente de ce terminal. Lance `crewai set-key` (sans --from-env) pour la saisir masquée.", file=sys.stderr)
+            return 2
+    else:
+        try:
+            key = getpass.getpass("OPENAI_API_KEY (saisie masquée, rien ne s'affiche) : ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\nAnnulé.", file=sys.stderr)
+            return 1
+    if not key:
+        print("Clé vide : rien enregistré.", file=sys.stderr)
+        return 2
+    try:
+        path = persist_env_key(key)
+    except Exception as exc:
+        print(f"Impossible d'enregistrer la clé : {exc}", file=sys.stderr)
+        return 1
+    print(f"✓ OPENAI_API_KEY enregistrée dans {path} (chmod 600, ignorée par Git).")
+    print("  Elle sera lue automatiquement par tous les lancements de `crewai`, même dans un nouveau terminal.")
+    base_url = ""
+    try:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.startswith("LLM_BASE_URL="):
+                base_url = line.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    if base_url:
+        print(f"  ⚠ LLM_BASE_URL est non vide ({base_url}) : la clé sera envoyée à cet endpoint, pas à OpenAI.")
+    print("  Teste avec : crewai check-llm")
+    return 0
+
+
 def cmd_dashboard(args) -> int:
     settings = _build_settings(args)
     store = EquipeStore(settings.project_dir)
@@ -169,6 +208,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_check = sub.add_parser("check-llm", help="Tester la connexion au modèle via LangChain")
     common(p_check)
     p_check.set_defaults(func=cmd_check_llm)
+
+    p_key = sub.add_parser("set-key", help="Enregistrer durablement OPENAI_API_KEY dans crewai_equipe/.env")
+    p_key.add_argument("--from-env", action="store_true", help="Lire OPENAI_API_KEY dans l'environnement courant au lieu d'une saisie masquée")
+    p_key.set_defaults(func=cmd_set_key)
 
     p_demo = sub.add_parser("demo", help="Alias de run --demo")
     common(p_demo)
