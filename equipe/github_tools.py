@@ -1,7 +1,7 @@
 """Création d'un dépôt GitHub pour un projet local (API REST + push HTTPS éphémère).
 
 Jeton attendu (jamais journalisé ni stocké dans le projet) :
-- variable d'environnement `GITHUB_TOKEN` ou `GH_TOKEN` (scope `repo`), ou
+- variable d'environnement `GITHUB_TOKEN`, `GH_TOKEN` ou `GIT_KEY` (scope `repo`), ou
 - CLI `gh` authentifiée (`gh auth token`) si le binaire existe.
 La création locale reste toujours faite ; GitHub peut échouer sans bloquer le projet local.
 """
@@ -33,7 +33,7 @@ def resolve_token(explicit: str | None = None) -> tuple[str | None, str | None]:
     """Retourne (jeton, source) sans jamais exposer la valeur dans les erreurs."""
     if explicit and explicit.strip():
         return explicit.strip(), "parametre"
-    for name in ("GITHUB_TOKEN", "GH_TOKEN"):
+    for name in ("GITHUB_TOKEN", "GH_TOKEN", "GIT_KEY"):
         value = (os.environ.get(name) or "").strip()
         if value:
             return value, name
@@ -51,7 +51,7 @@ def resolve_token(explicit: str | None = None) -> tuple[str | None, str | None]:
 
 def status(probe_gh: bool = False) -> dict[str, Any]:
     env_source = None
-    for name in ("GITHUB_TOKEN", "GH_TOKEN"):
+    for name in ("GITHUB_TOKEN", "GH_TOKEN", "GIT_KEY"):
         if (os.environ.get(name) or "").strip():
             env_source = name
             break
@@ -64,7 +64,7 @@ def status(probe_gh: bool = False) -> dict[str, Any]:
             configured, source = True, src
     hint = None
     if not configured:
-        hint = "Définis GITHUB_TOKEN (ou GH_TOKEN, scope repo) dans l'environnement/.env" + (" ou authentifie gh (`gh auth login`)." if gh_installed else ".")
+        hint = "Définis GITHUB_TOKEN (ou GH_TOKEN / GIT_KEY, scope repo) dans l'environnement/.env" + (" ou authentifie gh (`gh auth login`)." if gh_installed else ".")
     return {"configured": configured, "source": source, "gh_installed": gh_installed, "hint": hint}
 
 
@@ -214,7 +214,7 @@ def create_and_push(project_dir: Path | str, repo_name: str | None = None, priva
     if not tok:
         return {
             "ok": False, "stage": "auth",
-            "error": "Aucun jeton GitHub trouvé. Définis GITHUB_TOKEN (ou GH_TOKEN, scope « repo ») dans .env/environnement, ou authentifie gh (gh auth login).",
+            "error": "Aucun jeton GitHub trouvé. Définis GITHUB_TOKEN (ou GH_TOKEN / GIT_KEY, scope « repo ») dans .env/environnement, ou authentifie gh (gh auth login).",
         }
     # 1. Dépôt local + commit initial (avant l'appel API pour ne rien créer à distance si git échoue)
     init_res = git_tools.init_repo(project, initial_commit=False)

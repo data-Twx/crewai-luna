@@ -21,16 +21,23 @@ class GithubToolsTests(unittest.TestCase):
                 github_tools.clean_repo_name(bad, Path("/tmp/x"))
 
     def test_token_resolution_and_status(self):
-        env = {"GITHUB_TOKEN": "", "GH_TOKEN": "", "PATH": "/usr/bin:/bin"}
+        env = {"GITHUB_TOKEN": "", "GH_TOKEN": "", "GIT_KEY": "", "PATH": "/usr/bin:/bin"}
         with mock.patch.dict(os.environ, env, clear=False):
             os.environ.pop("GITHUB_TOKEN", None)
             os.environ.pop("GH_TOKEN", None)
+            os.environ.pop("GIT_KEY", None)
             with mock.patch("equipe.github_tools.shutil.which", return_value=None):
                 st = github_tools.status()
                 self.assertFalse(st["configured"])
                 self.assertIn("GITHUB_TOKEN", st["hint"])
                 self.assertEqual(github_tools.resolve_token(), (None, None))
-        with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "tok-test-secret", "GH_TOKEN": ""}, clear=False):
+        with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "", "GH_TOKEN": "", "GIT_KEY": "tok-git-key-secret"}, clear=False):
+            st = github_tools.status()
+            self.assertTrue(st["configured"])
+            self.assertEqual(st["source"], "GIT_KEY")
+            self.assertNotIn("tok-git-key-secret", str(st))
+            self.assertEqual(github_tools.resolve_token(), ("tok-git-key-secret", "GIT_KEY"))
+        with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "tok-test-secret", "GH_TOKEN": "", "GIT_KEY": ""}, clear=False):
             st = github_tools.status()
             self.assertTrue(st["configured"])
             self.assertEqual(st["source"], "GITHUB_TOKEN")
