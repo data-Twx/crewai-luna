@@ -2,8 +2,6 @@
 
 Version **Python / CrewAI** de l'équipe de trois agents (1 coordinateur + 2 codeurs) avec **dashboard web temps réel**, conçue pour tourner avec **`gpt-6-luna`** et **sans clé API OpenAI obligatoire** — et prête à utiliser `OPENAI_API_KEY` dès que tu l'ajouteras.
 
-> Le kit OpenCode précédent (`agentCohordinateur_AGENTS.md`, `agentCodage1_AGENTS.md`, `agentCodage2_AGENTS.md`, `.equipe/`) reste dans le dossier parent. Cette version-ci est autonome, dans `crewai_equipe/`.
-
 ---
 
 ## 1. Ce que ça fait
