@@ -1,0 +1,134 @@
+"""Tests de Luna TUI (Textual) en mode headless."""
+from __future__ import annotations
+
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from textual.widgets import Input, Static
+
+from equipe.settings import Settings
+from equipe.store import EquipeStore
+from equipe.tui import LunaTUI
+
+
+class TuiTests(unittest.IsolatedAsyncioTestCase):
+    def _app(self, tmp: str, **kw) -> LunaTUI:
+        settings = Settings(project_dir=tmp, dry_run=True, memory_enabled=False, git_enabled=False, **kw)
+        app = LunaTUI(
+            settings=settings, demo=True,
+            env_overrides={"TEAM_MEMORY_ENABLED": "false", "TEAM_GIT_ENABLED": "false", "TEAM_CYCLE_PAUSE": "0.05"},
+        )
+        return app
+
+    async def test_compose_commands_mode_help_chat_project(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = self._app(tmp)
+            async with app.run_test(size=(140, 40)) as pilot:
+                await pilot.pause()
+                self.assertIsNotNone(app.query_one("#status_header", Static))
+                inp = app.query_one("#prompt", Input)
+                # Mode
+                inp.value = "/mode cockpit"
+                await pilot.press("enter")
+                await pilot.pause()
+                self.assertEqual((Path(tmp) / ".equipe" / "MODE").read_text(encoding="utf-8").strip(), "cockpit")
+                self.assertEqual(app.mode, "cockpit")
+                # Aide (aucune exception, onglet chat)
+                inp.value = "/help"
+                await pilot.press("enter")
+                await pilot.pause()
+                # Chat explicite
+                inp.value = "/chat Bonjour coordinateur"
+                await pilot.press("enter")
+                await pilot.pause()
+                store = EquipeStore(tmp)
+                self.assertEqual(store.list_chat()[-1]["text"], "Bonjour coordinateur")
+                # Changement de projet vers un nouveau répertoire
+                new_proj = Path(tmp) / "autre-projet"
+                inp.value = f"/project {new_proj}"
+                await pilot.press("enter")
+                await pilot.pause()
+                self.assertEqual(app.project_dir, new_proj.resolve())
+                self.assertTrue((new_proj / ".equipe" / "ETAT.md").exists())
+                # Commande inconnue → pas de crash
+                inp.value = "/inconnu"
+                await pilot.press("enter")
+                await pilot.pause()
+
+    async def test_launch_demo_mission_from_prompt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = self._app(tmp)
+            async with app.run_test(size=(140, 40)) as pilot:
+                await pilot.pause()
+                inp = app.query_one("#prompt", Input)
+                inp.value = "Démo Luna : construire deux modules et leur test d'intégration"
+                await pilot.press("enter")
+                store = EquipeStore(tmp)
+                deadline = time.time() + 20
+                mission = None
+                while time.time() < deadline:
+                    await pilot.pause(0.25)
+                    if store.exists():
+                        mission = store.read_etat().get("mission")
+                        if mission == "TERMINEE" and app.proc is None:
+                            break
+                self.assertEqual(mission, "TERMINEE")
+                self.assertTrue((Path(tmp) / "src" / "hello.py").exists())
+                self.assertTrue((Path(tmp) / "tests" / "test_integration.py").exists())
+                # Mode par défaut enregistré dans le projet
+                self.assertIn((Path(tmp) / ".equipe" / "MODE").read_text(encoding="utf-8").strip(), ("atelier", "amiral", "cockpit"))
+
+    async def test_approve_and_reject_commands(self):
+        from equipe.store import TaskSheet
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = EquipeStore(tmp)
+            store.ensure_structure()
+            store.write_task(TaskSheet(id="T-0001", titre="Test approbation", statut="review", assigne_a="agentCodage1",
+                                       fichiers_autorises=["README.md"], test_commande="true", objectif="test"))
+            store.write_runtime("T-0001", {"test": {"commande": "true", "code": 0, "ok": True, "sortie": ""}})
+            app = self._app(tmp)
+            async with app.run_test(size=(140, 40)) as pilot:
+                await pilot.pause()
+                inp = app.query_one("#prompt", Input)
+                inp.value = "/approve T-0001 OK humain"
+                await pilot.press("enter")
+                await pilot.pause()
+                rt = store.read_runtime("T-0001")
+                self.assertEqual(rt["approbation"]["decision"], "acceptee")
+                self.assertEqual(rt["approbation"]["commentaire"], "OK humain")
+                self.assertEqual(store.list_chat()[-1]["from"], "humain")
+                self.assertIn("Validation T-0001", store.list_chat()[-1]["text"])
+                inp.value = "/reject T-0001 pas conforme"
+                await pilot.press("enter")
+                await pilot.pause()
+                rt = store.read_runtime("T-0001")
+                self.assertEqual(rt["approbation"]["decision"], "refusee")
+                self.assertEqual(rt["approbation"]["commentaire"], "pas conforme")
+
+    async def test_git_commands_in_tui(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = self._app(tmp)
+            async with app.run_test(size=(140, 40)) as pilot:
+                await pilot.pause()
+                inp = app.query_one("#prompt", Input)
+                inp.value = "/git init"
+                await pilot.press("enter")
+                await pilot.pause(0.3)
+                self.assertTrue((Path(tmp) / ".git").exists())
+                (Path(tmp) / "f.txt").write_text("salut\n", encoding="utf-8")
+                inp.value = "/git commit premier commit"
+                await pilot.press("enter")
+                await pilot.pause(0.3)
+                import subprocess
+                log = subprocess.run(["git", "log", "--oneline"], cwd=tmp, capture_output=True, text=True).stdout
+                self.assertIn("premier commit", log)
+                inp.value = "/git diff"
+                await pilot.press("enter")
+                await pilot.pause(0.2)
+
+
+if __name__ == "__main__":
+    unittest.main()

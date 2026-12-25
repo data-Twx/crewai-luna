@@ -206,6 +206,28 @@ python3 /home/datatwix/devellopement/promptmanager/crewai_equipe/main.py dashboa
 
 ---
 
+## 6 bis. Luna TUI — interface terminal (comme un OpenCode très basique)
+
+```bash
+.venv/bin/python main.py tui --project /chemin/du/projet          # vraie mission (gpt-6-luna)
+.venv/bin/python main.py tui --project /tmp/demo --demo           # démo sans LLM
+.venv/bin/python main.py tui                                     # projet = dossier courant
+```
+> `textual==8.2.8` est dans `requirements.txt` : relance `bash install.sh` (ou `.venv/bin/pip install -r requirements.txt`) si besoin.
+
+- **Principe** : au repos, tape une **mission** puis Entrée → elle démarre dans le projet (fresh) ; pendant une mission, tape simplement un **message** puis Entrée → il part au coordinateur (chat humain, traité au prochain cycle). Le runner tourne en sous-processus, le TUI observe `.equipe/` en temps réel (rafraîchissement 0,6 s).
+- **Onglets** : `F1` Flux (agents + tâches + tests + validation humaine), `F2` Journal, `F3` Chat coordinateur, `F4` Fichiers (Entrée = `nano --view` lecture seule), `F5` Git (état, branches, commits, diff).
+- **Touches** : `Ctrl+P` Pause/Reprendre (pause coopérative), `Ctrl+S` shell bash interactif dans le projet (suspend le TUI, `exit` pour revenir), `Ctrl+R` rafraîchir, `Ctrl+Q` quitter (arrête proprement la mission gérée).
+- **Commandes** (`/help` en jeu) :
+  - Mission/chat : `/run <mission>`, `/continue`, `/chat <texte>`, `/pause`, `/resume`, `/stop`, `/mode [cockpit|atelier|amiral]`, `/approve <T-XXXX> [commentaire]`, `/reject <T-XXXX> [commentaire]`.
+  - Projet/fichiers : `/project <chemin>` (ou `/new`), `/files`, `/nano <chemin>` (`nano --view`), `/cat <chemin>`, `/shell`.
+  - Git : `/git` (onglet), `/git init`, `/git commit <msg>`, `/git diff [sha]`, `/git branch <nom>`, `/git checkout <branche>`, `/git merge <branche>`, `/git revert`, `/git push` (tape explicite = confirmation). Les opérations Git manuelles sont bloquées pendant une mission.
+  - Divers : `/status`, `/help`, `/quit`.
+- **Modes** : le mode actif est lu/écrit dans `.equipe/MODE` et transmis au runner (`TEAM_MODE`) ; `cockpit` = Git manuel, `atelier` = Git auto, `amiral` = Git auto + validation humaine. En mode amiral, les tâches en attente sont signalées `⏳ validation humaine (mode amiral)` dans Flux et se valident directement dans le TUI avec `/approve T-XXXX [commentaire]` ou `/reject T-XXXX [commentaire]` (même mécanisme que le dashboard).
+- **Limites** : `nano` est en lecture seule ; shell/nano nécessitent un terminal interactif (suspend le TUI puis le restaure) ; pas d'édition intégrée des fichiers.
+
+---
+
 ## 7. Structure du projet
 
 ```
@@ -225,6 +247,7 @@ crewai_equipe/
 │   ├── runner.py              # boucle coordinateur ↔ 2 codeurs, garde-fous, clôture
 │   ├── demo_brain.py          # cerveau démo déterministe (--demo)
 │   ├── dashboard.py           # FastAPI : page + API + sélecteur de projet + nano lecture seule (PTY/WS)
+│   ├── tui.py                 # Luna TUI (Textual) : mission/chat, pause, Git, fichiers/nano, shell, onglets F1–F5
 │   ├── memory_store.py        # mémoire partagée compressée (SQLite + raw/zlib/lzma), même base que memoire_mcp
 │   ├── git_tools.py           # opérations Git sûres (init, status, commit, branches, merge, revert, push, diff)
 │   ├── web/index.html         # dashboard « Luna Command Center »
@@ -237,6 +260,7 @@ crewai_equipe/
     ├── test_memory_integration.py # bilan mission auto, notes coordinateur, secrets refusés, désactivation
     ├── test_git_tools.py      # init, commit, diff, branches, merge, revert, push vers remote bare
     ├── test_modes.py          # Git auto du runner, chat/reponse/consignes, pause/reprise, API Git/chat/shell
+    ├── test_tui.py            # Luna TUI headless (Textual run_test) : commandes, chat, projet, mission démo, Git
     └── fake_llm_server.py     # faux serveur compatible OpenAI pour les tests
 ```
 
@@ -292,7 +316,9 @@ cd crewai_equipe
 - `test_git_tools.py` : initialisation, identité/exclusions, commits, diff, branches, fusion, revert, push vers un remote bare, branche de mission et commits ciblés par tranche.
 - `test_modes.py` : Git automatique du runner (branche + commits par tranche), chat humain → prompt coordinateur → réponse, pause/reprise réelle pendant une mission, endpoints `/api/git*`, `/api/chat`, `/api/run/pause`, page `/shell`, **mode cockpit** (Git manuel sans commits auto), **mode amiral** (validation humaine obligatoire des 3 tâches), API `/api/mode` et `/api/tasks/{id}/approval`.
 
-Résultat attendu : `Ran 28 tests ... OK` (les warnings de dépréciation CrewAI sont normaux).
+- `test_tui.py` : application Luna TUI testée sans terminal réel (`run_test` Textual) — onglets/composants, `/mode`, `/help`, `/chat`, `/project` (création), lancement d'une mission démo par simple saisie et attente `TERMINEE`, `/git init` + `/git commit` + `/git diff`, `/approve` et `/reject` (validation humaine).
+
+Résultat attendu : `Ran 32 tests ... OK` (les warnings de dépréciation CrewAI sont normaux).
 
 ---
 

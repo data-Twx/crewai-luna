@@ -120,6 +120,15 @@ def cmd_dashboard(args) -> int:
     return 0
 
 
+def cmd_tui(args) -> int:
+    settings = _build_settings(args)
+    store = EquipeStore(settings.project_dir)
+    store.ensure_structure()
+    from equipe.tui import run_tui
+    run_tui(settings, demo=bool(getattr(args, "demo", False)))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="equipe-luna", description="Équipe d'agents CrewAI (coordinateur + 2 codeurs) pilotée par gpt-6-luna, sans clé OpenAI.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -146,6 +155,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_dash.add_argument("--port", type=int, default=None, help="Port (défaut env DASHBOARD_PORT ou 8787)")
     p_dash.add_argument("--demo", action="store_true", help="Les missions lancées depuis le dashboard seront en mode démo par défaut")
     p_dash.set_defaults(func=cmd_dashboard)
+
+    p_tui = sub.add_parser("tui", aliases=["ui"], help="Interface terminal interactive (Luna TUI) — comme un OpenCode très basique")
+    common(p_tui)
+    p_tui.add_argument("--demo", action="store_true", help="Mode démonstration déterministe, sans LLM")
+    p_tui.set_defaults(func=cmd_tui)
 
     p_init = sub.add_parser("init", help="Créer la structure .equipe dans un projet")
     common(p_init)
