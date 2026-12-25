@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Équipe Luna — Command Center</title>
+<link rel="stylesheet" href="/vendor/xterm.css">
 <style>
   :root{
     --bg:#070912; --bg2:#0b1020; --panel:rgba(18,24,44,.72); --panel2:rgba(15,20,38,.9);
@@ -170,7 +171,26 @@
   .dirbadge.muted{color:var(--dim);border-color:var(--line);background:rgba(140,160,255,.06)}
   .proj-line{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;border:1px solid var(--line);background:rgba(9,13,27,.55);border-radius:10px;padding:8px 10px;margin:0 0 12px;font-family:var(--mono);font-size:11px;color:var(--muted)}
   .proj-line b{color:var(--cyan);font-weight:500;overflow-wrap:anywhere}
-  #projectModal{z-index:85}
+  #projectModal{z-index:85} #nanoModal{z-index:88}
+  .files-panel{padding:16px 18px}
+  .file-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .file-actions input{background:rgba(5,8,17,.85);border:1px solid var(--line-bright);border-radius:9px;color:var(--text);padding:7px 10px;font-family:var(--mono);font-size:11.5px;outline:none;min-width:220px}
+  .file-actions input:focus{border-color:var(--mint);box-shadow:0 0 0 3px rgba(98,240,197,.1)}
+  .filegrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;height:auto;max-height:268px;overflow:auto;padding-right:2px}
+  .filelink{display:flex;align-items:center;gap:8px;width:100%;text-align:left;cursor:pointer;border:1px solid var(--line);border-radius:9px;background:rgba(10,15,30,.55);padding:8px 9px;color:var(--text);transition:.15s;font-family:var(--mono);font-size:11px}
+  .filelink:hover{border-color:var(--mint);background:rgba(98,240,197,.06);transform:translateY(-1px)}
+  .filelink .ficon{color:var(--mint);flex:0 0 auto}
+  .filelink .fname{flex:1;overflow-wrap:anywhere;color:var(--muted)}
+  .filelink .fmeta{font-size:9.5px;color:var(--dim);white-space:nowrap}
+  .filelink .fopen{font-size:9px;color:var(--mint);border:1px solid rgba(98,240,197,.25);border-radius:5px;padding:1px 5px;white-space:nowrap}
+  .nano-card{display:flex;flex-direction:column;width:min(1040px,100%);padding:18px}
+  .nano-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:9px;flex-wrap:wrap}
+  .nano-head h2{margin:0;font-size:15px}
+  .nano-sub{font-family:var(--mono);font-size:11px;color:var(--cyan);margin-top:3px;overflow-wrap:anywhere}
+  .nano-warning{font-size:11px;color:var(--amber);background:rgba(255,207,107,.07);border:1px solid rgba(255,207,107,.2);border-radius:8px;padding:6px 9px;margin-bottom:9px}
+  .nano-terminal{width:100%;height:min(60vh,560px);min-height:320px;background:#05070f;border:1px solid var(--line-bright);border-radius:10px;padding:8px;overflow:hidden}
+  .nano-terminal .xterm{height:100%}
+  .nano-foot{margin-top:8px;font-family:var(--mono);font-size:10px;color:var(--dim);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
   @media(max-width:1150px){.agents{grid-template-columns:1fr}.hero{grid-template-columns:1fr}.bottom-grid{grid-template-columns:1fr}}
   @media(max-width:760px){.wrap{padding:0 12px 34px}.topbar{padding:12px;flex-wrap:wrap}.topchips{order:3;margin-left:0}.clock{display:none}.kanban{grid-template-columns:repeat(5,210px)}}
   ::-webkit-scrollbar{width:8px;height:8px} ::-webkit-scrollbar-thumb{background:rgba(140,160,255,.22);border-radius:99px} ::-webkit-scrollbar-track{background:transparent}
@@ -232,6 +252,16 @@
       <div class="legend"><span>● ≤ 30 min</span><span>● ≤ 5 fichiers</span><span>● fichier unique par tranche</span><span>● tests relancés par le coordinateur</span></div>
     </div>
     <div class="kanban" id="kanban"></div>
+  </section>
+
+  <section class="panel files-panel">
+    <div class="panel-head" style="padding-bottom:10px">
+      <h2>Fichiers du projet <span class="chip" id="filesCount">0</span> <span class="chip mint">🔒 lecture seule · nano embarqué</span></h2>
+      <div class="file-actions">
+        <button class="btn" id="refreshFilesBtn" type="button">↻ Rafraîchir</button>
+      </div>
+    </div>
+    <div class="filegrid" id="filesList"><div class="empty" style="grid-column:1/-1">aucun fichier pour le moment</div></div>
   </section>
 
   <section class="bottom-grid">
@@ -299,10 +329,32 @@
   </div>
 </div>
 
+<div class="modal" id="nanoModal" role="dialog" aria-modal="true" aria-labelledby="nanoTitle">
+  <div class="modal-card nano-card">
+    <div class="nano-head">
+      <div style="min-width:0">
+        <h2 id="nanoTitle">nano — lecture seule</h2>
+        <div class="nano-sub" id="nanoPath">—</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <span class="chip amber">🔒 lecture seule</span>
+        <span class="chip" id="nanoStatus">connexion…</span>
+        <button class="btn danger" id="nanoCloseBtn" type="button">Fermer</button>
+      </div>
+    </div>
+    <div class="nano-warning">Consultation uniquement (<b>nano --view</b>) : aucune modification n'est possible ni enregistrée. <b>Ctrl+X</b> pour quitter, <b>Ctrl+W</b> pour rechercher, flèches / Page↑↓ pour naviguer.</div>
+    <div id="nanoTerminal" class="nano-terminal"></div>
+    <div class="nano-foot"><span>nano embarqué — PTY réel côté serveur + xterm.js local</span><span id="nanoHint">—</span></div>
+  </div>
+</div>
+
+<script src="/vendor/xterm.js"></script>
+<script src="/vendor/addon-fit.js"></script>
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
   let lastState = null, lastRunStatus = null, modalOpen = false, pollTimer = null, launching = false, projectModalOpen = false, currentBrowse = null;
+  let lastFiles = [], nanoOpen = false, nanoWs = null, nanoTerm = null, nanoFit = null, nanoResizeObs = null, nanoPath = '';
 
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fmtTime = (utc) => { try { const d = new Date(utc); if (isNaN(d)) return '—'; return d.toLocaleTimeString('fr-FR', {hour12:false}); } catch(e){ return '—'; } };
@@ -431,13 +483,123 @@
     if ($('logTail').textContent !== logTail) $('logTail').textContent = logTail || '—';
   }
 
+  function fmtSize(n){
+    if (n === undefined || n === null) return '';
+    if (n < 1024) return n + ' o';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' Ko';
+    return (n / 1048576).toFixed(2) + ' Mo';
+  }
+  function fileIcon(ext){
+    const map = {py:'🐍', js:'🟨', jsx:'⚛', ts:'🔷', tsx:'⚛', json:'🧾', md:'📝', txt:'📄', html:'🌐', css:'🎨', sh:'⚙', toml:'🧾', yml:'🧾', yaml:'🧾'};
+    return map[ext] || '📄';
+  }
+  function renderFiles(files){
+    lastFiles = files || [];
+    $('filesCount').textContent = lastFiles.length;
+    if (!lastFiles.length) {
+      $('filesList').innerHTML = '<div class="empty" style="grid-column:1/-1">aucun fichier pour le moment — lance une mission ou crée un fichier à ouvrir dans nano</div>';
+      return;
+    }
+    $('filesList').innerHTML = lastFiles.map(f => `<button type="button" class="filelink" data-path="${esc(f.path)}" title="Ouvrir ${esc(f.path)} dans nano">
+      <span class="ficon">${fileIcon(f.ext)}</span><span class="fname">${esc(f.path)}</span><span class="fmeta">${esc(fmtSize(f.size))}</span><span class="fopen">nano ↗</span>
+    </button>`).join('');
+  }
+
+  // ------------------------------------------------------------------ nano embarqué (xterm.js + PTY)
+  function openNano(path){
+    path = String(path || '').trim().replace(/\\/g, '/').replace(/^\.\//, '');
+    if (!path) { toast('Indique un chemin de fichier.', true); return; }
+    if (path.startsWith('/') || path.split('/').includes('..')) { toast('Chemin invalide : relatif au projet, sans « .. ».', true); return; }
+    if (!window.Terminal || !window.FitAddon) { toast('xterm.js absent (dossier equipe/web/vendor manquant).', true); return; }
+    if (nanoOpen) closeNano(false);
+    if (modalOpen) closeModal();
+    nanoOpen = true; nanoPath = path;
+    $('nanoPath').textContent = path;
+    $('nanoStatus').textContent = 'connexion…'; $('nanoStatus').className = 'chip';
+    $('nanoHint').textContent = 'lecture seule · Ctrl+X quitter · Ctrl+W rechercher';
+    $('nanoTerminal').innerHTML = '';
+    $('nanoModal').classList.add('open');
+    const term = new Terminal({
+      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace',
+      fontSize: 13, lineHeight: 1.15, cursorBlink: true, scrollback: 2000,
+      theme: { background:'#05070f', foreground:'#e8edff', cursor:'#62f0c5', cursorAccent:'#05070f', selectionBackground:'rgba(98,240,197,.25)',
+        black:'#0b1020', red:'#ff6b7a', green:'#62f0c5', yellow:'#ffcf6b', blue:'#63c8ff', magenta:'#9a8cff', cyan:'#63c8ff', white:'#e8edff', brightBlack:'#5d688a' }
+    });
+    const fit = new FitAddon.FitAddon();
+    term.loadAddon(fit);
+    term.open($('nanoTerminal'));
+    nanoTerm = term; nanoFit = fit;
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${proto}//${location.host}/ws/nano?path=${encodeURIComponent(path)}`);
+    ws.binaryType = 'arraybuffer';
+    nanoWs = ws;
+    function sendResize(){
+      try { fit.fit(); } catch(e) {}
+      if (ws.readyState === 1 && nanoTerm) {
+        try { ws.send(JSON.stringify({type:'resize', cols: term.cols, rows: term.rows})); } catch(e) {}
+      }
+    }
+    ws.onopen = () => {
+      $('nanoStatus').textContent = '● connecté'; $('nanoStatus').className = 'chip mint';
+      sendResize(); setTimeout(sendResize, 150); setTimeout(() => term.focus(), 60);
+    };
+    ws.onmessage = (ev) => {
+      if (ev.data instanceof ArrayBuffer) term.write(new Uint8Array(ev.data));
+      else if (typeof ev.data === 'string') term.write(ev.data);
+    };
+    ws.onclose = (ev) => {
+      const ours = ws._closing;
+      $('nanoStatus').textContent = ours ? 'fermé' : 'session terminée';
+      $('nanoStatus').className = 'chip' + (ours ? '' : ' amber');
+      if (!ours) {
+        const reason = ev.reason ? ' — ' + ev.reason : '';
+        term.write(`\r\n\x1b[33m[nano terminé${reason}]\x1b[0m\r\n`);
+        toast('Session nano terminée' + reason);
+        if (nanoWs === ws) nanoWs = null;
+        refresh();
+      }
+    };
+    ws.onerror = () => {
+      $('nanoStatus').textContent = 'erreur'; $('nanoStatus').className = 'chip red';
+      term.write('\r\n\x1b[31m[connexion WebSocket impossible — nano disponible sur le serveur ?]\x1b[0m\r\n');
+    };
+    term.onData((data) => { if (ws.readyState === 1) ws.send(JSON.stringify({type:'input', data})); });
+    $('nanoTerminal').onclick = () => term.focus();
+    if (window.ResizeObserver) {
+      nanoResizeObs = new ResizeObserver(() => sendResize());
+      nanoResizeObs.observe($('nanoTerminal'));
+    }
+  }
+
+  function closeNano(reload = true){
+    const ws = nanoWs; nanoWs = null;
+    const wasOpen = nanoOpen; nanoOpen = false;
+    if (ws) {
+      try { ws._closing = true; } catch(e) {}
+      try { if (ws.readyState === 1) ws.send(JSON.stringify({type:'close'})); } catch(e) {}
+      try { ws.close(); } catch(e) {}
+    }
+    if (nanoResizeObs) { try { nanoResizeObs.disconnect(); } catch(e) {} nanoResizeObs = null; }
+    if (nanoTerm) { try { nanoTerm.dispose(); } catch(e) {} nanoTerm = null; }
+    nanoFit = null;
+    $('nanoModal').classList.remove('open');
+    $('nanoTerminal').innerHTML = '';
+    if (wasOpen && reload) setTimeout(refresh, 250);
+  }
+
   async function refresh() {
     try {
-      const [rs, rr] = await Promise.all([fetch('/api/state', {cache:'no-store'}), fetch('/api/run/status', {cache:'no-store'})]);
+      const [rs, rr, rf] = await Promise.all([
+        fetch('/api/state', {cache:'no-store'}),
+        fetch('/api/run/status', {cache:'no-store'}),
+        fetch('/api/files', {cache:'no-store'}),
+      ]);
       if (!rs.ok || !rr.ok) throw new Error('http');
       const [state, run] = await Promise.all([rs.json(), rr.json()]);
+      const filesData = rf.ok ? await rf.json() : {files: []};
       $('offlineNote').style.display = 'none';
       render(state, run);
+      renderFiles(filesData.files || []);
     } catch(e) {
       $('offlineNote').style.display = 'block';
     }
@@ -544,6 +706,16 @@
   $('newFolderBtn').addEventListener('click', createFolderHere);
   $('createPathBtn').addEventListener('click', () => selectProject($('projectPathInput').value.trim(), true));
   $('chooseProjectBtn').addEventListener('click', () => { if (currentBrowse?.path) selectProject(currentBrowse.path, false); });
+  $('filesList').addEventListener('click', (e) => { const b = e.target.closest('.filelink'); if (b && b.dataset.path) openNano(b.dataset.path); });
+  $('refreshFilesBtn').addEventListener('click', async () => {
+    try { const r = await fetch('/api/files', {cache:'no-store'}); const d = await r.json(); if (r.ok) { renderFiles(d.files || []); toast((d.files || []).length + ' fichier(s) dans le projet'); } } catch(e) { toast('Rafraîchissement impossible', true); }
+  });
+  $('nanoCloseBtn').addEventListener('click', () => closeNano());
+  window.addEventListener('resize', () => {
+    if (!nanoOpen || !nanoFit || !nanoTerm) return;
+    try { nanoFit.fit(); } catch(e) {}
+    if (nanoWs && nanoWs.readyState === 1) { try { nanoWs.send(JSON.stringify({type:'resize', cols: nanoTerm.cols, rows: nanoTerm.rows})); } catch(e) {} }
+  });
   $('projectDirs').addEventListener('click', (e) => { const b = e.target.closest('.diritem'); if (b && b.dataset.path) loadBrowse(b.dataset.path); });
   $('projectPathInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); loadBrowse($('projectPathInput').value.trim()); } });
   $('newFolderInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); createFolderHere(); } });
@@ -551,9 +723,10 @@
   $('projectModal').addEventListener('click', (e) => { if (e.target === $('projectModal')) closeProjectChooser(); });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    if (nanoOpen) return;
     if (projectModalOpen) closeProjectChooser(); else if (modalOpen) closeModal();
   });
-  document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && modalOpen && !projectModalOpen) launchMission(); });
+  document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && modalOpen && !projectModalOpen && !nanoOpen) launchMission(); });
 
   refresh(); schedule();
 })();

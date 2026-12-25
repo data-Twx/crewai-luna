@@ -141,7 +141,8 @@ python3 /home/datatwix/devellopement/promptmanager/crewai_equipe/main.py dashboa
 ```
 
 - **Page unique** : `equipe/web/index.html` (aucune ressource externe, polices système, thème sombre néon mint/violet, responsive).
-- **Temps réel** : le JS interroge `/api/state` et `/api/run/status` toutes les 1,5 s.
+- **Fichiers du projet en lecture seule + nano embarqué** : panneau « Fichiers du projet » listant tous les fichiers du projet (`.equipe/`, `.git`, dépendances exclus) avec liens cliquables ; un clic ouvre le fichier dans une **fenêtre du dashboard embarquant `nano --view`** (lecture seule) : PTY réel côté serveur + **xterm.js servi localement** (`equipe/web/vendor/`, aucun CDN). Dans la fenêtre : `Ctrl+X` quitte, `Ctrl+W` recherche, flèches/Page↑↓ naviguent ; aucune modification n'est possible ni enregistrée. La fermeture de la fenêtre ou du navigateur tue le processus nano ; chemins validés (pas de `..`, pas d'accès à `.equipe`).
+- **Temps réel** : le JS interroge `/api/state`, `/api/run/status` et `/api/files` toutes les 1,5 s.
 - **Sélecteur de projet (bouton « 📁 Changer / Créer… »)** : modale « Répertoire du projet » avec :
   - champ de chemin (absolu, `~` accepté, ou relatif à ton dossier personnel) + bouton **Aller** ;
   - navigation **↑ Parent**, **🏠 Accueil**, liste des sous-répertoires (les projets contenant déjà `.equipe/` sont marqués, les dossiers vides aussi) ;
@@ -151,7 +152,7 @@ python3 /home/datatwix/devellopement/promptmanager/crewai_equipe/main.py dashboa
 - **Vue** : titre de mission, pourcentage de progression, cycle `n / max`, compteurs (terminées, en cours, revue, à faire, bloquées, tentatives), 3 cartes d'agents (état, tâche en cours), kanban 5 colonnes (À faire / En cours / En revue / Terminées / Bloquées) avec badges de test, feed des messages, terminal du journal, log brut du runner.
 - **Bouton « ＋ Nouvelle mission »** : ouvre une modale avec la mission, le projet cible (modifiable), l'option « Mode démo local » et « Repartir de zéro ». Le dashboard lance le runner en sous-processus dans le répertoire choisi et affiche sa progression.
 - **Bouton « Arrêter »** : dépose `.equipe/STOP` et envoie `SIGINT` au processus géré ; le runner termine proprement (mission `ANNULEE`, messages de fin).
-- **API** : `GET /api/health`, `GET /api/state`, `GET /api/projects/browse?path=…`, `POST /api/project/select` (`{path, create}`), `GET /api/run/status`, `POST /api/run/start` (`{mission, fresh, demo, project_dir?, create_project?}`), `POST /api/run/stop`.
+- **API** : `GET /api/health`, `GET /api/state`, `GET /api/projects/browse?path=…`, `POST /api/project/select` (`{path, create}`), `GET /api/files`, `GET /api/file?path=…`, `WS /ws/nano?path=…` (nano `--view` en PTY, sortie binaire, entrées/redimensionnement JSON), `GET /api/run/status`, `POST /api/run/start` (`{mission, fresh, demo, project_dir?, create_project?}`), `POST /api/run/stop`.
 - **Sécurité** : le dashboard n'a pas d'authentification ; il écoute par défaut sur `127.0.0.1`. Ne l'expose pas sur le réseau public sans protection. Le sélecteur liste les répertoires mais ne lit aucun contenu de fichier. Le runner reste utilisable sans dashboard.
 
 ---
@@ -174,8 +175,9 @@ crewai_equipe/
 │   ├── store.py               # protocole .equipe/ (tâches, messages, journal, rapports…)
 │   ├── runner.py              # boucle coordinateur ↔ 2 codeurs, garde-fous, clôture
 │   ├── demo_brain.py          # cerveau démo déterministe (--demo)
-│   ├── dashboard.py           # FastAPI : page + API + sélecteur de projet + lancement/arrêt
+│   ├── dashboard.py           # FastAPI : page + API + sélecteur de projet + nano lecture seule (PTY/WS)
 │   └── web/index.html         # dashboard « Luna Command Center »
+│       web/vendor/            # xterm.js + addon-fit (MIT, servis localement, aucun CDN)
 └── tests/
     ├── test_protocol.py       # store, parsing, settings, garde-fous, démo E2E
     ├── test_crewai_e2e.py     # vrai CrewAI + LangChain contre faux endpoint OpenAI
@@ -230,9 +232,9 @@ cd crewai_equipe
 
 - `test_protocol.py` : aller-retour fiche de tâche, chemins autorisés, chevauchements, garde-fous de commandes, messages/journal, résolution de clé (`OPENAI_API_KEY`), parsing JSON, normalisation, **run démo complet 3 tranches**.
 - `test_crewai_e2e.py` : **vrai appel CrewAI + vrai préflight LangChain** contre un faux serveur compatible OpenAI local (sans réseau externe) — vérifie `gpt-6-luna` + sortie `hello luna` / `gpt-6-luna` et mission `TERMINEE`.
-- `test_dashboard.py` : page HTML, `/api/state`, `/api/run/status`, lancement d'une mission démo depuis l'API, **parcours de répertoires, création/sélection d'un nouveau projet et lancement d'une mission dans un autre répertoire créé à la volée**.
+- `test_dashboard.py` : page HTML, `/api/state`, `/api/run/status`, lancement d'une mission démo depuis l'API, **parcours de répertoires, création/sélection d'un nouveau projet et lancement d'une mission dans un autre répertoire créé à la volée**, liste/lecture des fichiers, gardes de chemins et assets xterm locaux.
 
-Résultat attendu : `Ran 14 tests ... OK` (les warnings de dépréciation CrewAI sont normaux).
+Résultat attendu : `Ran 15 tests ... OK` (les warnings de dépréciation CrewAI sont normaux).
 
 ---
 

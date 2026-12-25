@@ -6,7 +6,7 @@ import time
 import unittest
 from pathlib import Path
 
-from equipe.dashboard import create_app
+from equipe.dashboard import create_app, editor_target
 from equipe.runner import TeamRunner
 from equipe.settings import Settings
 from equipe.store import EquipeStore
@@ -42,6 +42,50 @@ class DashboardTests(unittest.TestCase):
             self.assertEqual(status.status_code, 200)
             health = client.get("/api/health").json()
             self.assertEqual(health["status"], "ok")
+
+    def test_files_api_readonly_guards_and_vendor_assets(self):
+        from fastapi.testclient import TestClient
+
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "src").mkdir()
+            Path(tmp, "src", "hello.py").write_text("def hello():\n    return 'salut'\n", encoding="utf-8")
+            Path(tmp, "notes.txt").write_text("bonjour nano\n", encoding="utf-8")
+            Path(tmp, ".equipe").mkdir()
+            Path(tmp, ".equipe", "ETAT.md").write_text("secret de coordination", encoding="utf-8")
+            settings = Settings(project_dir=tmp, dry_run=True)
+            app = create_app(settings)
+            client = TestClient(app)
+            # Liste des fichiers : le dossier .equipe est exclu
+            r = client.get("/api/files")
+            self.assertEqual(r.status_code, 200)
+            data = r.json()
+            paths = [f["path"] for f in data["files"]]
+            self.assertIn("src/hello.py", paths)
+            self.assertIn("notes.txt", paths)
+            self.assertNotIn(".equipe/ETAT.md", paths)
+            self.assertTrue(data["nano_disponible"])
+            # Lecture d'un fichier + gardes de chemin
+            r = client.get("/api/file", params={"path": "src/hello.py"})
+            self.assertEqual(r.status_code, 200)
+            self.assertIn("return 'salut'", r.json()["content"])
+            self.assertEqual(client.get("/api/file", params={"path": ".equipe/ETAT.md"}).status_code, 400)
+            self.assertEqual(client.get("/api/file", params={"path": "../secret.txt"}).status_code, 400)
+            self.assertEqual(client.get("/api/file", params={"path": "inconnu.txt"}).status_code, 404)
+            # Gardes de l'éditeur intégré (lecture seule)
+            with self.assertRaises(ValueError):
+                editor_target(Path(tmp), ".equipe/ETAT.md")
+            with self.assertRaises(ValueError):
+                editor_target(Path(tmp), "../evasion.txt")
+            with self.assertRaises(ValueError):
+                editor_target(Path(tmp), "src")
+            target, rel = editor_target(Path(tmp), "src/hello.py")
+            self.assertEqual(rel, "src/hello.py")
+            self.assertEqual(target.name, "hello.py")
+            # Assets xterm.js servis localement (aucun CDN externe)
+            for asset in ("/vendor/xterm.js", "/vendor/xterm.css", "/vendor/addon-fit.js"):
+                resp = client.get(asset)
+                self.assertEqual(resp.status_code, 200, asset)
+                self.assertGreater(len(resp.content), 500)
 
     def test_start_managed_demo_run(self):
         from fastapi.testclient import TestClient

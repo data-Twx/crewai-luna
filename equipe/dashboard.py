@@ -6,24 +6,96 @@ dans le répertoire choisi.
 """
 from __future__ import annotations
 
+import asyncio
+import fcntl
 import json
 import os
+import pty
+import shutil
 import signal
+import struct
 import subprocess
 import sys
+import termios
 import time
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .settings import BASE_DIR, Settings
 from .store import ROLE_LABELS, EquipeStore
 
 WEB_INDEX = Path(__file__).resolve().parent / "web" / "index.html"
+WEB_VENDOR = Path(__file__).resolve().parent / "web" / "vendor"
+BLOCKED_EDITOR_DIRS = {".equipe", ".git", ".venv", "venv", "node_modules", "__pycache__", "dist", "build"}
+
+
+def editor_target(project_dir: Path, rel: str) -> tuple[Path, str]:
+    """Valide un chemin éditable dans le projet et retourne (chemin absolu, chemin relatif normalisé)."""
+    rel_norm = (rel or "").replace("\\", "/").strip()
+    while rel_norm.startswith("./"):
+        rel_norm = rel_norm[2:]
+    if not rel_norm:
+        raise ValueError("Chemin vide.")
+    p = Path(rel_norm)
+    if p.is_absolute() or ".." in p.parts:
+        raise ValueError("Chemin invalide (relatif au projet, sans '..').")
+    if any(part in BLOCKED_EDITOR_DIRS or part.startswith(".equipe.archive") for part in p.parts):
+        raise ValueError("Ce dossier n'est pas éditable (.equipe/.git/dépendances exclus).")
+    root = project_dir.resolve()
+    target = (root / p).resolve()
+    if target == root or root not in target.parents:
+        raise ValueError("Chemin hors du projet.")
+    if target.exists() and target.is_dir():
+        raise ValueError("Le chemin est un répertoire, pas un fichier.")
+    return target, target.relative_to(root).as_posix()
+
+
+def _set_pty_winsize(fd: int, cols: int, rows: int) -> None:
+    cols = max(20, min(int(cols), 320))
+    rows = max(5, min(int(rows), 120))
+    try:
+        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+    except OSError:
+        pass
+
+
+def _terminate_pty_child(pid: int) -> None:
+    """Termine le nano lancé dans le PTY (SIGHUP puis SIGKILL si nécessaire) et recollecte le zombie."""
+    for _ in range(3):
+        try:
+            res, _ = os.waitpid(pid, os.WNOHANG)
+            if res:
+                return
+        except ChildProcessError:
+            return
+        time.sleep(0.05)
+    try:
+        os.kill(pid, signal.SIGHUP)
+    except ProcessLookupError:
+        return
+    deadline = time.time() + 1.2
+    while time.time() < deadline:
+        try:
+            res, _ = os.waitpid(pid, os.WNOHANG)
+            if res:
+                return
+        except ChildProcessError:
+            return
+        time.sleep(0.05)
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    try:
+        os.waitpid(pid, 0)
+    except ChildProcessError:
+        pass
 
 
 class StartRequest(BaseModel):
@@ -183,6 +255,8 @@ def build_state(settings: Settings) -> dict[str, Any]:
 
 def create_app(settings: Settings) -> FastAPI:
     app = FastAPI(title="Équipe CrewAI — Luna Command Center", docs_url="/api/docs", redoc_url=None)
+    if WEB_VENDOR.exists():
+        app.mount("/vendor", StaticFiles(directory=str(WEB_VENDOR)), name="vendor")
     app.state.settings = settings
     app.state.proc: subprocess.Popen | None = None
     app.state.last_exit: dict[str, Any] = {}
@@ -329,6 +403,166 @@ def create_app(settings: Settings) -> FastAPI:
         app.state.last_exit = {}
         return JSONResponse({"started": True, "pid": proc.pid, "demo": demo_flag,
                              "project_dir": str(project), "log_path": str(lp)})
+
+    @app.get("/api/files")
+    def files_list() -> JSONResponse:
+        project = cfg().project_dir
+        project_exists = project.exists()
+        files: list[dict[str, Any]] = []
+        if project_exists:
+            store = EquipeStore(project)
+            for rel in store.project_tree(max_entries=800):
+                p = project / rel
+                try:
+                    st = p.stat()
+                except OSError:
+                    continue
+                files.append({"path": rel, "size": st.st_size, "mtime": int(st.st_mtime),
+                              "ext": p.suffix.lower().lstrip(".")})
+        return JSONResponse({"project_dir": str(project), "exists": project_exists, "files": files,
+                             "count": len(files), "nano_disponible": bool(shutil.which(os.environ.get("LUNA_NANO_BIN", "nano")))})
+
+    @app.get("/api/file")
+    def file_content(path: str = Query(default="")) -> JSONResponse:
+        project = cfg().project_dir
+        if not project.exists():
+            raise HTTPException(status_code=404, detail="Répertoire de projet introuvable.")
+        try:
+            target, rel = editor_target(project, path)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        if not target.exists() or not target.is_file():
+            raise HTTPException(status_code=404, detail="Fichier introuvable.")
+        raw = target.read_bytes()[:200_000]
+        binary = b"\x00" in raw[:4096]
+        content = "" if binary else raw.decode("utf-8", errors="replace")
+        return JSONResponse({"path": rel, "size": target.stat().st_size, "binary": binary,
+                             "truncated": target.stat().st_size > len(raw), "content": content})
+
+    @app.websocket("/ws/nano")
+    async def nano_websocket(websocket: WebSocket, path: str = Query(default="")) -> None:
+        """Session nano embarquée : PTY réel + WebSocket (sortie binaire, entrées/redimensionnement JSON)."""
+        project = cfg().project_dir
+        try:
+            if not project.exists():
+                raise ValueError("Répertoire de projet introuvable.")
+            target, rel = editor_target(project, path)
+        except ValueError as exc:
+            await websocket.close(code=4400, reason=str(exc)[:110])
+            return
+        if not target.exists() or not target.is_file():
+            await websocket.close(code=4404, reason="Fichier introuvable")
+            return
+        nano_bin = shutil.which(os.environ.get("LUNA_NANO_BIN", "nano"))
+        if not nano_bin:
+            await websocket.close(code=4404, reason="nano introuvable sur le serveur")
+            return
+        await websocket.accept()
+        env = os.environ.copy()
+        env["TERM"] = "xterm-256color"
+        env.setdefault("LANG", "C.UTF-8")
+        try:
+            pid, master_fd = pty.fork()
+        except OSError as exc:
+            await websocket.close(code=1011, reason=f"PTY indisponible : {exc}"[:110])
+            return
+        if pid == 0:  # processus fils : devient nano en mode lecture seule (--view) dans le PTY
+            try:
+                os.chdir(str(project))
+                os.execvpe(nano_bin, [nano_bin, "--view", rel], env)
+            except Exception:
+                os._exit(127)
+        _set_pty_winsize(master_fd, 100, 30)
+        os.set_blocking(master_fd, False)
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue[bytes | None] = asyncio.Queue()
+
+        def _on_readable() -> None:
+            try:
+                chunk = os.read(master_fd, 65536)
+            except (BlockingIOError, InterruptedError):
+                return
+            except OSError:
+                chunk = b""
+            if not chunk:
+                try:
+                    loop.remove_reader(master_fd)
+                except Exception:
+                    pass
+                queue.put_nowait(None)
+            else:
+                queue.put_nowait(chunk)
+
+        loop.add_reader(master_fd, _on_readable)
+
+        async def _sender() -> None:
+            while True:
+                chunk = await queue.get()
+                if chunk is None:
+                    break
+                try:
+                    await websocket.send_bytes(chunk)
+                except Exception:
+                    break
+
+        async def _receiver() -> None:
+            while True:
+                try:
+                    msg = await websocket.receive()
+                except WebSocketDisconnect:
+                    break
+                except Exception:
+                    break
+                if msg.get("type") == "websocket.disconnect":
+                    break
+                text = msg.get("text")
+                if text is None:
+                    continue
+                try:
+                    obj = json.loads(text)
+                except Exception:
+                    continue
+                kind = obj.get("type")
+                if kind == "input":
+                    data = str(obj.get("data", ""))
+                    if data:
+                        try:
+                            os.write(master_fd, data.encode("utf-8", errors="ignore"))
+                        except OSError:
+                            break
+                elif kind == "resize":
+                    try:
+                        _set_pty_winsize(master_fd, int(obj.get("cols", 100)), int(obj.get("rows", 30)))
+                    except Exception:
+                        pass
+                elif kind == "close":
+                    break
+
+        sender_task = asyncio.create_task(_sender())
+        receiver_task = asyncio.create_task(_receiver())
+        try:
+            done, pending = await asyncio.wait({sender_task, receiver_task}, return_when=asyncio.FIRST_COMPLETED)
+            for task in pending:
+                task.cancel()
+            for task in pending:
+                try:
+                    await task
+                except Exception:
+                    pass
+        finally:
+            try:
+                loop.remove_reader(master_fd)
+            except Exception:
+                pass
+            try:
+                os.close(master_fd)
+            except OSError:
+                pass
+            await loop.run_in_executor(None, _terminate_pty_child, pid)
+            try:
+                await websocket.close()
+            except Exception:
+                pass
 
     @app.post("/api/run/stop")
     def run_stop() -> JSONResponse:
