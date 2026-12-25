@@ -15,11 +15,13 @@ import subprocess
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from dataclasses import replace
 from typing import Any
 
 from .demo_brain import demo_coder, demo_coordinator
 from .git_tools import commit_task_files, ensure_mission_branch, git_status, init_repo
 from .memory_store import MemoryStore
+from .memory_cleanup import analyze_memory, write_report
 from .schemas import (
     CoderResult,
     CoordinatorDecision,
@@ -220,6 +222,32 @@ class TeamRunner:
             self.store.append_journal("coordinateur", "memoire-erreur", f"écriture : {type(exc).__name__}: {str(exc)[:160]}")
             return ""
 
+    def _maintain_memory(self, cycle: int) -> None:
+        """Périodiquement, demande des suggestions de ménage sans toucher à la base."""
+        if (self.demo or not self.settings.memory_enabled or not self.settings.memory_cleanup_enabled
+                or cycle % self.settings.memory_cleanup_interval != 0):
+            return
+        ms = self._memory_store()
+        if ms is None:
+            return
+        project = str(self.store.project_dir.resolve())
+        try:
+            report = analyze_memory(self.settings, ms.recent(limit=100, project=project), project)
+            report["cycle"] = cycle
+            report["generated_utc"] = now_utc()
+            report_path = write_report(self.store.path("MEMORY_CLEANUP.json"), report)
+            count = len(report.get("suggestions", []))
+            self.store.append_journal(
+                "coordinateur", "memoire-nettoyage",
+                f"Analyse terminée : {report.get('analyzed', 0)} entrée(s), {count} suggestion(s); "
+                f"aucune modification de la base. Rapport : {report_path.name}",
+            )
+        except Exception as exc:
+            self.store.append_journal(
+                "coordinateur", "memoire-nettoyage-erreur",
+                f"{type(exc).__name__}: {str(exc)[:180]}",
+            )
+
     def _consignes_en_attente(self) -> tuple[str, int]:
         try:
             msgs, total = self.store.pending_human_chat()
@@ -314,7 +342,7 @@ class TeamRunner:
                         rt["en_attente_approbation"] = True
                         store.write_runtime(task.id, rt)
                         store.append_journal("coordinateur", "approbation-attente",
-                                             f"{task.id} prête — validation humaine requise (mode amiral)")
+                                             f"{task.id} prête — validation humaine requise")
                         store.send_message("coordinateur", task.assigne_a, "information", task.id,
                                            f"{task.id} est prête ; en attente de validation humaine avant d'être terminée.")
                     continue
@@ -519,7 +547,7 @@ class TeamRunner:
             agent = task.assigne_a
             if agent in selected or agent not in AGENTS:
                 continue
-            if any(ser in taken_ids for ser in task.serialize_avec) or any(t in task.serialize_avec for t in selected):
+            if any(ser in taken_ids for ser in task.serialize_avec):
                 continue
             if patterns_overlap(task.fichiers_autorises, taken_patterns):
                 continue
@@ -849,16 +877,25 @@ class TeamRunner:
         already_done = existing_etat.get("mission") == "TERMINEE" and not fresh and not mission
         mode_label = "demo" if self.demo else "crewai"
         store.prepare_mission(mission, fresh=fresh, mode_label=mode_label)
-        # Mode d'équipe : fichier .equipe/MODE prioritaire, sinon TEAM_MODE/env, sinon atelier.
-        mode = self.settings.mode
+        # Mode d'équipe : fichier .equipe/MODE prioritaire (local|github), sinon .equipe/GITHUB_TOKEN (rétrocompat).
+        mode = "local"
         try:
             mode_file = store.path("MODE")
             if mode_file.exists():
-                mode = (mode_file.read_text(encoding="utf-8").strip().lower() or mode)
+                m = mode_file.read_text(encoding="utf-8", errors="replace").strip().lower()
+                if m in ("local", "github"):
+                    mode = m
+                elif store.path("GITHUB_TOKEN").exists():
+                    mode = "github"
+            elif store.path("GITHUB_TOKEN").exists():
+                mode = "github"
         except Exception:
             pass
-        self.settings = self.settings.with_mode(mode)
-        self.state.team_mode = self.settings.mode
+        # Mettre à jour les réglages git en fonction du mode
+        self.settings = replace(self.settings, git_enabled=(mode == "github"),
+                                git_auto_branch=(mode == "github"),
+                                git_auto_commit=(mode == "github"))
+        self.state.team_mode = mode
         if already_done:
             print("Mission déjà TERMINEE (utilisez --fresh pour recommencer).")
             return 0
@@ -934,6 +971,7 @@ class TeamRunner:
                 self.dispatch_coders()
                 store.refresh_views()
                 self.save_state(cycle=self.state.cycle, last_action=f"Cycle {cycle + 1} — revue des résultats au cycle suivant")
+                self._maintain_memory(cycle + 1)
                 if self.stop_requested():
                     self.stop_mission()
                     return 0

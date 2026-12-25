@@ -122,6 +122,7 @@ Le TUI sonde `.equipe/` toutes les **0,8 s** ; inutile de rafraîchir à la main
 | `/continue` | Relancer **sans archiver** la mission existante (utile après `BLOQUEE`, `ANNULEE`, arrêt ou pause). Sur une mission déjà `TERMINEE`, le runner s'arrête en le signalant ; utilise `/run` pour une nouvelle mission. |
 | `/chat <texte>` | Envoyer un message au coordinateur. Si la mission existante n'est pas terminée et que le runner est arrêté, le message est enregistré puis la mission **reprend automatiquement** pour qu'il soit traité. ⚠ Au repos suivi d'un `/run`, le message sera archivé avec l'ancien `.equipe/`. |
 | `/logs` | Ouvrir l'onglet **Logs** (F7) : journal du dernier run runner. |
+| `/memory-cleanup` | Afficher les suggestions de l'auditeur mémoire. Elles ne sont jamais appliquées automatiquement. |
 | `/copy` | Copier tout le contenu de l'onglet actif dans le presse-papiers (équivalent `Ctrl+Y`). |
 | `/pause` · `/resume` | Poser / retirer `.equipe/PAUSE` (même effet que `Ctrl+P`). |
 | `/stop` | Demander l'arrêt de la mission (`STOP` + `SIGINT` au process géré). |

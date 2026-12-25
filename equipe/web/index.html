@@ -42,9 +42,10 @@
   .chip.mint{color:var(--mint);border-color:rgba(98,240,197,.32);background:rgba(98,240,197,.08)}
   .chip.violet{color:var(--violet);border-color:rgba(154,140,255,.32);background:rgba(154,140,255,.08)}
   .chip.red{color:var(--red);border-color:rgba(255,107,122,.35);background:rgba(255,107,122,.09)}
-  .mode-box{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:9.5px;letter-spacing:.12em;color:var(--dim)}
-  .mode-select{background:rgba(20,27,50,.85);color:var(--mint);border:1px solid rgba(98,240,197,.35);border-radius:999px;padding:4px 9px;font-family:var(--mono);font-size:10.5px;outline:none;cursor:pointer}
-  .mode-select:disabled{opacity:.5;cursor:not-allowed}
+  .mode-toggle{background:rgba(20,27,50,.85);color:var(--mint);border:1px solid rgba(98,240,197,.35);border-radius:999px;padding:5px 10px;font-family:var(--mono);font-size:10.5px;outline:none;cursor:pointer;white-space:nowrap;transition:.15s}
+  .mode-toggle:hover{border-color:var(--mint);box-shadow:0 0 12px rgba(98,240,197,.12)}
+  .mode-toggle.github{color:#9cc8ff;border-color:rgba(99,160,255,.4)}
+  .mode-toggle:disabled{opacity:.5;cursor:not-allowed}
   .approval-row{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:7px}
   .approval-badge{font-family:var(--mono);font-size:9px;color:var(--amber);border:1px solid rgba(255,207,107,.3);background:rgba(255,207,107,.08);border-radius:5px;padding:1px 5px}
   .apprbtn{cursor:pointer;border-radius:6px;padding:2px 7px;font-family:var(--mono);font-size:9.5px;border:1px solid var(--line);background:rgba(20,27,50,.8);color:var(--text);transition:.15s}
@@ -266,14 +267,8 @@
     <span class="chip violet">MODEL · <b id="modelChip">gpt-6-luna</b></span>
     <span class="chip" id="modeChip">mode · —</span>
     <span class="chip" id="memoryChip">🧠 mémoire · —</span>
-    <label class="mode-box" title="Mode de l'équipe (modifiable quand aucune mission ne tourne)">
-      <span>MODE</span>
-      <select id="modeSelect" class="mode-select">
-        <option value="cockpit">🛩 Cockpit — Git manuel</option>
-        <option value="atelier">🛠 Atelier — Git auto</option>
-        <option value="amiral">🚀 Amiral — Validation humaine</option>
-      </select>
-    </label>
+    <button id="modeToggle" class="mode-toggle" type="button" aria-pressed="false"
+      title="Basculer entre le mode local seul et le mode GitHub (modifiable à l'arrêt)">💻 Local seul</button>
     <span class="chip mint" id="statusPill">● initialisation</span>
   </div>
   <div class="spacer"></div>
@@ -596,7 +591,7 @@
     lastState = state; lastRunStatus = run;
     const s = state.settings || {}, etat = state.etat || {};
     $('modelChip').textContent = s.model || 'gpt-6-luna';
-    const mode = (state.run && state.run.mode) || (s.dry_run ? 'demo' : 'crewai');
+    const mode = s.mode || (s.git_actif ? 'github' : 'local');
     $('modeChip').textContent = 'mode · ' + mode;
     const memOn = !!s.memoire_activee;
     const memChip = $('memoryChip');
@@ -649,10 +644,13 @@
     renderFiles(lastFiles || []);
     const logTail = run?.log_tail || '';
     if ($('logTail').textContent !== logTail) $('logTail').textContent = logTail || '—';
-    const modeSel = $('modeSelect');
-    if (document.activeElement !== modeSel) modeSel.value = s.mode || 'atelier';
-    modeSel.disabled = !!running;
-    modeSel.title = running ? 'Mode modifiable quand la mission est terminée ou arrêtée' : 'Mode de l’équipe : cockpit / atelier / amiral';
+    const modeBtn = $('modeToggle');
+    const teamMode = s.mode || (s.git_actif ? 'github' : 'local');
+    modeBtn.textContent = teamMode === 'github' ? '🌐 GitHub' : '💻 Local seul';
+    modeBtn.classList.toggle('github', teamMode === 'github');
+    modeBtn.setAttribute('aria-pressed', teamMode === 'github' ? 'true' : 'false');
+    modeBtn.disabled = !!running;
+    modeBtn.title = running ? 'Arrête ou termine la mission avant de changer de mode' : 'Clique pour basculer entre local seul et GitHub';
   }
 
   function fmtSize(n){
@@ -1097,13 +1095,14 @@
   $('shellBtn').addEventListener('click', () => window.open('/shell', 'luna-shell', 'width=1180,height=760,menubar=no,toolbar=no'));
   $('chatSendBtn').addEventListener('click', sendChat);
   $('chatInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); sendChat(); } });
-  $('modeSelect').addEventListener('change', async (e) => {
-    const mode = e.target.value;
+  $('modeToggle').addEventListener('click', async (e) => {
+    const current = e.currentTarget.classList.contains('github') ? 'github' : 'local';
+    const mode = current === 'github' ? 'local' : 'github';
     try {
       const r = await fetch('/api/mode', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({mode})});
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.detail || 'Changement de mode impossible');
-      toast('Mode d’équipe : ' + (d.label || mode));
+      toast('Mode : ' + (d.label || mode));
       await refresh();
     } catch(e) { toast(String(e.message || e), true); }
   });

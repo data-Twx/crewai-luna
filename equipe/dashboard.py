@@ -28,7 +28,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import git_tools, github_tools, mcp_tools
-from .settings import BASE_DIR, MODE_LABELS, MODE_PRESETS, Settings
+from .settings import BASE_DIR, Settings
 from .store import ROLE_LABELS, EquipeStore
 
 WEB_INDEX = Path(__file__).resolve().parent / "web" / "index.html"
@@ -100,6 +100,19 @@ def _terminate_pty_child(pid: int) -> None:
         pass
 
 
+async def _wait_for_websocket_tasks(*tasks: asyncio.Task) -> None:
+    """Attend la première tâche WebSocket puis annule et récupère proprement les autres."""
+    try:
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        # gather(return_exceptions=True) consomme aussi asyncio.CancelledError,
+        # qui hérite de BaseException depuis Python 3.8.
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
 class StartRequest(BaseModel):
     mission: str | None = None
     fresh: bool = False
@@ -148,7 +161,7 @@ class GitPushRequest(BaseModel):
 
 
 class ModeRequest(BaseModel):
-    mode: str
+    mode: str = "local"
 
 
 class ApprovalRequest(BaseModel):
@@ -318,7 +331,6 @@ def create_app(settings: Settings) -> FastAPI:
     app = FastAPI(title="Équipe CrewAI — Luna Command Center", docs_url="/api/docs", redoc_url=None)
     if WEB_VENDOR.exists():
         app.mount("/vendor", StaticFiles(directory=str(WEB_VENDOR)), name="vendor")
-    app.state.settings = settings.with_mode(settings.mode)
     app.state.proc: subprocess.Popen | None = None
     app.state.last_exit: dict[str, Any] = {}
 
@@ -326,21 +338,36 @@ def create_app(settings: Settings) -> FastAPI:
         return app.state.settings
 
     def _mode_from_disk(path: Path) -> str:
+        """Retourne 'local' ou 'github' selon .equipe/MODE puis .equipe/GITHUB_TOKEN (rétrocompat)."""
         try:
             mf = path / ".equipe" / "MODE"
             if mf.exists():
-                m = mf.read_text(encoding="utf-8").strip().lower()
-                if m in MODE_PRESETS:
+                m = mf.read_text(encoding="utf-8", errors="replace").strip().lower()
+                if m in ("local", "github"):
                     return m
         except Exception:
             pass
-        return "atelier"
+        try:
+            if (path / ".equipe" / "GITHUB_TOKEN").exists():
+                return "github"
+        except Exception:
+            pass
+        return "local"
 
-    app.state.settings = app.state.settings.with_mode(_mode_from_disk(app.state.settings.project_dir))
+    _initial_mode = _mode_from_disk(settings.project_dir)
+    app.state.settings = replace(settings, git_enabled=(_initial_mode == "github"),
+                                  git_auto_branch=(_initial_mode == "github"),
+                                  git_auto_commit=(_initial_mode == "github"))
 
     def set_project(path: Path) -> None:
         mode = _mode_from_disk(path)
-        app.state.settings = replace(cfg(), project_dir=path.resolve()).with_mode(mode)
+        # Mise à jour des réglages git selon le mode
+        settings = replace(cfg(), project_dir=path.resolve())
+        if mode == "github":
+            settings = replace(settings, git_enabled=True, git_auto_branch=True, git_auto_commit=True)
+        else:
+            settings = replace(settings, git_enabled=False, git_auto_branch=False, git_auto_commit=False)
+        app.state.settings = settings
         app.state.last_exit = {}
 
     def log_path() -> Path:
@@ -518,7 +545,13 @@ def create_app(settings: Settings) -> FastAPI:
                 raise HTTPException(status_code=400, detail=str(exc))
             set_project(project)
         store = EquipeStore(project)
-        mode = cfg().mode if cfg().mode in MODE_PRESETS else "atelier"
+        # Mode d'équipe : .equipe/MODE (local|github) sinon .equipe/GITHUB_TOKEN (rétrocompat)
+        mode = _mode_from_disk(project)
+        settings = replace(cfg())
+        settings = replace(settings, git_enabled=(mode == "github"),
+                           git_auto_branch=(mode == "github"),
+                           git_auto_commit=(mode == "github"))
+        app.state.settings = settings
         mission = (req.mission or "").strip()
         if req.fresh:
             if not mission:
@@ -556,15 +589,24 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.post("/api/mode")
     def set_mode(req: ModeRequest) -> JSONResponse:
-        mode = (req.mode or "").strip().lower()
-        if mode not in MODE_PRESETS:
-            raise HTTPException(status_code=400, detail="Mode inconnu (cockpit, atelier ou amiral).")
+        mode = (req.mode or "local").strip().lower()
+        if mode not in ("local", "github"):
+            raise HTTPException(status_code=400, detail="Mode inconnu (local ou github).")
+        if worker_alive():
+            raise HTTPException(status_code=409, detail="Mission en cours : le mode local/GitHub ne peut être changé qu'à l'arrêt.")
         store = EquipeStore(cfg().project_dir)
         store.ensure_structure()
         store.path("MODE").write_text(mode + "\n", encoding="utf-8")
-        app.state.settings = cfg().with_mode(mode)
-        store.append_journal("humain", "mode", f"Mode d'équipe réglé sur « {MODE_LABELS[mode]} »")
-        return JSONResponse({"ok": True, "mode": mode, "label": MODE_LABELS[mode], "settings": cfg().display()})
+        # Mise à jour des réglages : activer/désactiver git selon le mode
+        settings = cfg()
+        if mode == "github":
+            settings = replace(settings, git_enabled=True, git_auto_branch=True, git_auto_commit=True)
+        else:
+            settings = replace(settings, git_enabled=False, git_auto_branch=False, git_auto_commit=False)
+        app.state.settings = settings
+        journal_label = "GitHub" if mode == "github" else "Local"
+        store.append_journal("humain", "mode", f"Mode d'équipe réglé sur « {journal_label} »")
+        return JSONResponse({"ok": True, "mode": mode, "label": journal_label, "settings": cfg().display()})
 
     @app.post("/api/tasks/{task_id}/approval")
     def task_approval(task_id: str, req: ApprovalRequest) -> JSONResponse:
@@ -817,14 +859,7 @@ def create_app(settings: Settings) -> FastAPI:
         sender_task = asyncio.create_task(_sender())
         receiver_task = asyncio.create_task(_receiver())
         try:
-            done, pending = await asyncio.wait({sender_task, receiver_task}, return_when=asyncio.FIRST_COMPLETED)
-            for task in pending:
-                task.cancel()
-            for task in pending:
-                try:
-                    await task
-                except Exception:
-                    pass
+            await _wait_for_websocket_tasks(sender_task, receiver_task)
         finally:
             try:
                 loop.remove_reader(master_fd)
@@ -942,14 +977,7 @@ def create_app(settings: Settings) -> FastAPI:
         sender_task = asyncio.create_task(_sender())
         receiver_task = asyncio.create_task(_receiver())
         try:
-            done, pending = await asyncio.wait({sender_task, receiver_task}, return_when=asyncio.FIRST_COMPLETED)
-            for task in pending:
-                task.cancel()
-            for task in pending:
-                try:
-                    await task
-                except Exception:
-                    pass
+            await _wait_for_websocket_tasks(sender_task, receiver_task)
         finally:
             try:
                 loop.remove_reader(master_fd)

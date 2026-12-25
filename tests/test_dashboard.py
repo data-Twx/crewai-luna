@@ -1,6 +1,7 @@
 """Tests du dashboard FastAPI (état, page, lancement géré en mode démo)."""
 from __future__ import annotations
 
+import asyncio
 import os
 import tempfile
 import time
@@ -8,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from equipe.dashboard import create_app, editor_target
+from equipe.dashboard import _wait_for_websocket_tasks, create_app, editor_target
 from equipe.runner import TeamRunner
 from equipe.settings import Settings
 from equipe.store import EquipeStore
@@ -33,6 +34,10 @@ class DashboardTests(unittest.TestCase):
             home = client.get("/")
             self.assertEqual(home.status_code, 200)
             self.assertIn("Luna Command Center", home.text)
+            self.assertIn('id="modeToggle"', home.text)
+            self.assertNotIn('value="cockpit"', home.text)
+            self.assertNotIn('value="atelier"', home.text)
+            self.assertNotIn('value="amiral"', home.text)
             state = client.get("/api/state").json()
             self.assertEqual(state["etat"]["mission"], "TERMINEE")
             self.assertEqual(state["counts"]["done"], 3)
@@ -44,6 +49,23 @@ class DashboardTests(unittest.TestCase):
             self.assertEqual(status.status_code, 200)
             health = client.get("/api/health").json()
             self.assertEqual(health["status"], "ok")
+
+    def test_dashboard_mode_toggle_local_github(self):
+        from fastapi.testclient import TestClient
+
+        with tempfile.TemporaryDirectory() as tmp:
+            app = create_app(Settings(project_dir=tmp, memory_enabled=False, git_enabled=False))
+            with TestClient(app) as client:
+                state = client.get("/api/state").json()
+                self.assertEqual(state["settings"]["mode"], "local")
+                github = client.post("/api/mode", json={"mode": "github"})
+                self.assertEqual(github.status_code, 200, github.text)
+                self.assertEqual(github.json()["mode"], "github")
+                self.assertTrue(client.get("/api/state").json()["settings"]["git_actif"])
+                local = client.post("/api/mode", json={"mode": "local"})
+                self.assertEqual(local.status_code, 200, local.text)
+                self.assertEqual(client.get("/api/state").json()["settings"]["mode"], "local")
+                self.assertEqual(client.post("/api/mode", json={"mode": "atelier"}).status_code, 400)
 
     def test_files_api_readonly_guards_and_vendor_assets(self):
         from fastapi.testclient import TestClient
@@ -169,6 +191,21 @@ class DashboardTests(unittest.TestCase):
                 self.assertEqual(mission, "TERMINEE")
                 self.assertTrue((target / "src" / "hello.py").exists())
                 self.assertEqual(Path(client.get("/api/state").json()["project_dir"]), target.resolve())
+
+
+class DashboardWebSocketCleanupTests(unittest.IsolatedAsyncioTestCase):
+    async def test_pending_websocket_task_cancellation_is_consumed(self):
+        async def completed():
+            return None
+
+        async def blocked():
+            await asyncio.Event().wait()
+
+        sender = asyncio.create_task(completed())
+        receiver = asyncio.create_task(blocked())
+        await _wait_for_websocket_tasks(sender, receiver)
+        self.assertTrue(sender.done())
+        self.assertTrue(receiver.cancelled())
 
 
 if __name__ == "__main__":

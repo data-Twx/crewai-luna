@@ -17,6 +17,7 @@ Version **Python / CrewAI** de l'équipe de trois agents (1 coordinateur + 2 cod
 - **Pause & chat coordinateur** : bouton **⏸ Pause / ▶ Reprendre** (pause coopérative entre deux étapes, sans tuer le process) et fil **« Coordinateur — chat humain »** ; les consignes sont injectées en priorité dans le prompt du coordinateur au prochain cycle, qui répond dans le chat.
 - **Terminal intégré dans une seconde fenêtre** : bouton **🖥 Terminal ↗** → `/shell` (nouvelle fenêtre navigateur, xterm.js + PTY bash dans le dossier du projet, raccourcis `pwd`, `ls`, `git status`, `git log`, …), sans surcharger le dashboard.
 - **Mémoire partagée activée par défaut** : le runner lit la mémoire longue durée (`memory_context` projet + mission) au démarrage et l'injecte aux agents, enregistre les faits durables proposés par le coordinateur (`memoires`), puis sauvegarde automatiquement le bilan de mission dans la même base SQLite compressée que le serveur MCP `memoire-partagee` (`~/.local/share/opencode/memoire_partagee.db`). Désactivable par `TEAM_MEMORY_ENABLED=false`.
+- **Audit périodique de la mémoire** : un agent CrewAI auditeur examine périodiquement les entrées visibles du projet courant et des mémoires globales, puis écrit des suggestions dans `.equipe/MEMORY_CLEANUP.json`. Il ne modifie jamais la base : les suggestions demandent une validation humaine. Les entrées ressemblant à des secrets sont exclues de l'appel LLM. Réglages : `TEAM_MEMORY_CLEANUP_ENABLED` et `TEAM_MEMORY_CLEANUP_INTERVAL` (cycles, défaut 10). Dans le TUI, `/memory-cleanup` affiche le dernier rapport.
 - **Aucune clé OpenAI requise** : si `LLM_BASE_URL` pointe vers une passerelle compatible OpenAI qui n'exige pas de clé, un marqueur neutre est envoyé. **`OPENAI_API_KEY` (ou `LLM_API_KEY`) est lue automatiquement si présente** : si `LLM_BASE_URL` est vide, l'endpoint OpenAI par défaut est utilisé ; si `LLM_BASE_URL` est renseigné, la clé part vers cet endpoint.
 - **LangChain** est utilisé pour le préflight de connexion au modèle (`ChatOpenAI` + `ChatPromptTemplate` + `StrOutputParser`), **CrewAI** pour les agents et tâches (`Agent`, `Task`, `Crew`, `Process`, `LLM`).
 - Un **mode démo `--demo`** (cerveau déterministe local, sans LLM ni réseau) permet de voir le dashboard et le protocole vivre de bout en bout.
@@ -116,10 +117,13 @@ TEAM_MEMORY_ENABLED=true                       # false pour désactiver complèt
 MEMOIRE_DB=~/.local/share/opencode/memoire_partagee.db   # même base que memoire_mcp / OpenCode
 TEAM_MEMORY_CONTEXT_CHARS=2400                 # plafond du bloc mémoire injecté dans les prompts
 TEAM_MEMORY_LIMIT=8                            # nombre max d'entrées récupérées
+TEAM_MEMORY_CLEANUP_ENABLED=true               # audit CrewAI périodique, suggestions seulement
+TEAM_MEMORY_CLEANUP_INTERVAL=10                # tous les 10 cycles du runner
 ```
 - Au démarrage d'une mission : le runner appelle `memory_context` (mots-clés de la mission + titre, portée projet + globales) et injecte un bloc plafonné dans les prompts coordinateur et codeurs.
 - Le coordinateur peut renvoyer `memoires` (0 à 3 faits durables par cycle : décisions, conventions, contrats, pièges, recettes de test) ; le runner les enregistre (dédoublonnage, refus des secrets).
 - À la clôture : bilan de mission sauvegardé automatiquement (`kind=mission`, portée projet) et référencé dans `RAPPORT_FINAL.md` ; un blocage sauvegarde un `piege`.
+- L'auditeur périodique ne fait que proposer; consulte `.equipe/MEMORY_CLEANUP.json` ou tape `/memory-cleanup`. Après validation humaine, désactive une entrée avec l'outil `memory_forget` (soft-delete par défaut). Le runner n'appelle jamais `memory_forget` et ne fait aucune suppression définitive.
 - Pour inspecter la mémoire depuis la CLI : `../memoire_mcp/.venv/bin/python ../memoire_mcp/memoire.py --project /chemin/projet recent` (ou `stats --compact`).
 - Un souci de mémoire (base inaccessible, disque, secret refusé) n'interrompt jamais la mission : l'événement est consigné dans `JOURNAL.md` et le runner continue.
 - Le **MOTD permanent** de la mémoire partagée (par défaut : ne consigner ni les confirmations ni les affirmations de Julien) est renvoyé en tête de chaque `memory_context` et injecté dans les prompts coordinateur/codeurs ; personnalisable via `../memoire_mcp/.venv/bin/python ../memoire_mcp/memoire.py motd --set "…"`.

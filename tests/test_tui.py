@@ -31,11 +31,11 @@ class TuiTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNotNone(app.query_one("#status_header", Static))
                 inp = app.query_one("#prompt", Input)
                 # Mode
-                inp.value = "/mode cockpit"
+                inp.value = "/mode local"
                 await pilot.press("enter")
                 await pilot.pause()
-                self.assertEqual((Path(tmp) / ".equipe" / "MODE").read_text(encoding="utf-8").strip(), "cockpit")
-                self.assertEqual(app.mode, "cockpit")
+                self.assertEqual((Path(tmp) / ".equipe" / "MODE").read_text(encoding="utf-8").strip(), "local")
+                self.assertEqual(app.mode, "local")
                 # Aide (aucune exception, onglet chat)
                 inp.value = "/help"
                 await pilot.press("enter")
@@ -79,7 +79,7 @@ class TuiTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue((Path(tmp) / "src" / "hello.py").exists())
                 self.assertTrue((Path(tmp) / "tests" / "test_integration.py").exists())
                 # Mode par défaut enregistré dans le projet
-                self.assertIn((Path(tmp) / ".equipe" / "MODE").read_text(encoding="utf-8").strip(), ("atelier", "amiral", "cockpit"))
+                self.assertIn((Path(tmp) / ".equipe" / "MODE").read_text(encoding="utf-8").strip(), ("local", "github"))
 
     async def test_github_toggle_and_new_project(self):
         import json

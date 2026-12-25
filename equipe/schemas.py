@@ -59,6 +59,21 @@ class MemoryNote(BaseModel):
     scope: str = "project"
 
 
+class MemoryCleanupSuggestion(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    ref: str
+    reason: str
+    confidence: Literal["low", "medium", "high"] = "low"
+
+
+class MemoryCleanupDecision(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    suggestions: list[MemoryCleanupSuggestion] = Field(default_factory=list)
+    summary: str = ""
+
+
 class CoordinatorDecision(BaseModel):
     model_config = ConfigDict(extra="ignore")
 

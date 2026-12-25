@@ -15,17 +15,6 @@ for _candidate in (BASE_DIR / ".env", Path.cwd() / ".env"):
         load_dotenv(_candidate, override=False)
 
 
-MODE_PRESETS: dict[str, dict] = {
-    # Cockpit : Git manuel (pas de branche ni de commit automatiques), pause/chat/shell/mémoire actifs
-    "cockpit": {"git_auto_branch": False, "git_auto_commit": False, "require_approval": False},
-    # Atelier : Git auto (branche mission + commit par tranche acceptée)
-    "atelier": {"git_auto_branch": True, "git_auto_commit": True, "require_approval": False},
-    # Amiral : Git auto + validation humaine obligatoire avant qu'une tâche passe à done
-    "amiral": {"git_auto_branch": True, "git_auto_commit": True, "require_approval": True},
-}
-MODE_LABELS = {"cockpit": "Cockpit — Git manuel", "atelier": "Atelier — Git auto", "amiral": "Amiral — Git auto + validation humaine"}
-
-
 def _env(name: str, default: str = "") -> str:
     return (os.environ.get(name) or default).strip()
 
@@ -85,7 +74,7 @@ class Settings:
     temperature: float = field(default_factory=lambda: float(_env("LLM_TEMPERATURE", "1") or 1))
     reasoning_effort: str = field(default_factory=lambda: (_env("LLM_REASONING_EFFORT", "high") or "high").lower())
     tools: dict[str, str] = field(default_factory=_tools_from_env)
-    max_tokens: int = field(default_factory=lambda: int(_env("LLM_MAX_TOKENS", "4096") or 4096))
+    max_tokens: int = field(default_factory=lambda: int(_env("LLM_MAX_TOKENS", "16000") or 16000))
     max_cycles: int = field(default_factory=lambda: int(_env("TEAM_MAX_CYCLES", "40") or 40))
     max_retries: int = field(default_factory=lambda: int(_env("LLM_MAX_RETRIES", "2") or 2))
     command_timeout: int = field(default_factory=lambda: int(_env("TEAM_COMMAND_TIMEOUT", "120") or 120))
@@ -98,11 +87,12 @@ class Settings:
     memory_db: Path = field(default_factory=lambda: Path(os.environ.get("MEMOIRE_DB") or _env("TEAM_MEMORY_DB", "") or (Path.home() / ".local" / "share" / "opencode" / "memoire_partagee.db")).expanduser())
     memory_context_chars: int = field(default_factory=lambda: int(_env("TEAM_MEMORY_CONTEXT_CHARS", "2400") or 2400))
     memory_limit: int = field(default_factory=lambda: int(_env("TEAM_MEMORY_LIMIT", "8") or 8))
-    # Git automatique (branche par mission + commit par tranche acceptée)
+    memory_cleanup_enabled: bool = field(default_factory=lambda: _env("TEAM_MEMORY_CLEANUP_ENABLED", "true").lower() not in ("0", "false", "no", "non", "off"))
+    memory_cleanup_interval: int = field(default_factory=lambda: max(1, int(_env("TEAM_MEMORY_CLEANUP_INTERVAL", "10") or 10)))
+    # Git automatique (branche par mission + commit par tranche acceptée) — activé en mode « github ».
     git_enabled: bool = field(default_factory=lambda: _env("TEAM_GIT_ENABLED", "true").lower() not in ("0", "false", "no", "non", "off"))
     git_auto_branch: bool = field(default_factory=lambda: _env("TEAM_GIT_AUTO_BRANCH", "true").lower() not in ("0", "false", "no", "non", "off"))
     git_auto_commit: bool = field(default_factory=lambda: _env("TEAM_GIT_AUTO_COMMIT", "true").lower() not in ("0", "false", "no", "non", "off"))
-    mode: str = field(default_factory=lambda: _env("TEAM_MODE", "atelier").lower() or "atelier")
     require_approval: bool = field(default_factory=lambda: _env("TEAM_REQUIRE_APPROVAL", "false").lower() in ("1", "true", "yes", "oui", "on"))
     dry_run: bool = False
 
@@ -110,17 +100,8 @@ class Settings:
         self.project_dir = Path(self.project_dir).expanduser().resolve()
         self.memory_db = Path(self.memory_db).expanduser()
         self.base_url = self.base_url.rstrip("/")
-        if self.mode not in MODE_PRESETS:
-            self.mode = "atelier"
         if self.reasoning_effort not in ("none", "minimal", "low", "medium", "high", "xhigh"):
             self.reasoning_effort = "high"
-
-    def with_mode(self, mode: str | None = None) -> "Settings":
-        """Retourne une copie des réglages avec le préréglage du mode choisi (cockpit|atelier|amiral)."""
-        m = (mode or self.mode or "atelier").strip().lower()
-        if m not in MODE_PRESETS:
-            m = "atelier"
-        return replace(self, mode=m, **MODE_PRESETS[m])
 
     @property
     def equipe_dir(self) -> Path:
@@ -154,10 +135,9 @@ class Settings:
             "source_cle": "LLM_API_KEY" if _env("LLM_API_KEY") else ("OPENAI_API_KEY" if _env("OPENAI_API_KEY") else "aucune"),
             "memoire_activee": bool(self.memory_enabled),
             "memoire_db": str(self.memory_db) if self.memory_enabled else "",
+            "mode": "github" if self.git_enabled else "local",
             "git_actif": bool(self.git_enabled),
             "git_auto_branche": bool(self.git_auto_branch),
             "git_auto_commit": bool(self.git_auto_commit),
-            "mode": self.mode,
-            "mode_label": MODE_LABELS.get(self.mode, self.mode),
             "validation_humaine": bool(self.require_approval),
         }

@@ -18,8 +18,9 @@ import re
 import signal
 import subprocess
 import sys
-import tempfile
 import time
+import tempfile
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -34,7 +35,8 @@ from textual.widgets.option_list import Option
 
 from . import git_tools, github_tools, mcp_tools
 from .dashboard import editor_target
-from .settings import BASE_DIR, MODE_LABELS, MODE_PRESETS, Settings
+from .memory_cleanup import load_report
+from .settings import BASE_DIR, Settings
 from .store import AGENTS, ROLE_LABELS, EquipeStore
 
 HELP_TEXT = """Commandes Luna TUI
@@ -44,12 +46,13 @@ HELP_TEXT = """Commandes Luna TUI
     /continue               reprendre/relancer la mission existante sans archiver .equipe
     /chat <texte>           envoyer un message au coordinateur (même au repos)
     /logs                   ouvrir l'onglet Logs (journal du dernier run runner)
+    /memory-cleanup         consulter les suggestions de nettoyage mémoire (validation manuelle)
     /copy                   copier tout l'onglet actif dans le presse-papiers
     /pause  /resume         pause coopérative / reprise (ou Ctrl+P)
     /stop                   arrêter la mission en cours
-    /mode [cockpit|atelier|amiral]   afficher ou changer le mode d'équipe
-    /approve <T-XXXX> [commentaire]   valider une tâche en revue (mode amiral)
-    /reject <T-XXXX> [commentaire]    refuser une tâche en revue (mode amiral)
+    /mode [local|github]   afficher ou changer le mode d'équipe (local/github)
+    /approve <T-XXXX> [commentaire]   valider une tâche en revue
+    /reject <T-XXXX> [commentaire]    refuser une tâche en revue
   Projet / fichiers
     /project <chemin>       changer de répertoire projet (créé si absent)
     /new <chemin>           idem (nouveau projet)
@@ -108,11 +111,21 @@ def _fmt_size(n: Any) -> str:
 
 
 def _read_mode_file(project_dir: Path) -> str | None:
+    """Retourne 'local' ou 'github' selon le fichier .equipe/MODE (prioritaire) puis .equipe/GITHUB_TOKEN (rétrocompat)."""
     try:
-        m = (project_dir / ".equipe" / "MODE").read_text(encoding="utf-8").strip().lower()
-        return m if m in MODE_PRESETS else None
+        mf = project_dir / ".equipe" / "MODE"
+        if mf.exists():
+            m = mf.read_text(encoding="utf-8", errors="replace").strip().lower()
+            if m in ("local", "github"):
+                return m
     except Exception:
-        return None
+        pass
+    try:
+        if (project_dir / ".equipe" / "GITHUB_TOKEN").exists():
+            return "github"
+    except Exception:
+        pass
+    return None
 
 
 class LunaTUI(App):
@@ -177,13 +190,19 @@ class LunaTUI(App):
         self.demo = bool(demo or settings.dry_run)
         self.env_overrides = dict(env_overrides or {})
         self.base_settings = settings
-        mode = _read_mode_file(self.project_dir) or settings.mode
-        self.settings = settings.with_mode(mode)
+        # Détecter le mode : github si GITHUB_TOKEN présent, sinon local
+        mode = _read_mode_file(self.project_dir)
+        if mode is None:
+            mode = "local" if not getattr(settings, "git_enabled", True) else "local"
+        self.mode = mode
+        self.github_create = (mode == "github")
+        # Mettre à jour les réglages git en fonction du mode
+        self.settings = replace(settings, git_enabled=(mode == "github"),
+                                git_auto_branch=(mode == "github"),
+                                git_auto_commit=(mode == "github"))
         self.settings = self._with_project(self.settings, self.project_dir)
-        self.mode = self.settings.mode
         self.proc: subprocess.Popen | None = None
         self.proc_log: Path | None = None
-        self.github_create = False
         self._proc_reported = True
         self._journal_seen = 0
         self._chat_seen = 0
@@ -549,9 +568,10 @@ class LunaTUI(App):
         branch = rs.get("git_branch") or ""
         git_label = f"git {escape(branch)}" if branch else ("git on" if self.settings.git_enabled else "git off")
         mem_label = "🧠 mémoire on" if self.settings.memory_enabled else "🧠 mémoire off"
+        journal_label = "GitHub" if self.mode == "github" else "Local"
         line1 = (
             f"[bold #9a8cff]◇ LUNA TUI[/]  [bold]{escape(project)}[/]  "
-            f"[#8c97ba]mode[/] [bold #62f0c5]{escape(self.mode)}[/] [dim]({escape(MODE_LABELS.get(self.mode, self.mode))})[/]  "
+            f"[#8c97ba]mode[/] [bold #62f0c5]{escape(self.mode)}[/] [dim]({escape(journal_label)})[/]  "
             f"{escape(git_label)}  {mem_label}"
         )
         line2 = (
@@ -623,7 +643,7 @@ class LunaTUI(App):
             extra = ""
             if t.statut == "review":
                 if rt.get("en_attente_approbation") and not rt.get("approbation"):
-                    extra = " [bold #ffcf6b]⏳ validation humaine (mode amiral)[/]"
+                    extra = " [bold #ffcf6b]⏳ validation humaine en attente[/]"
                 elif rt.get("approbation"):
                     extra = f" [dim]validation {escape(str((rt.get('approbation') or {}).get('decision')))} envoyée[/]"
             ret = f"\n    [#ffcf6b]↳ {escape(_short(t.retour_revue, 160))}[/]" if t.retour_revue and t.statut in ("todo", "blocked") else ""
@@ -848,9 +868,10 @@ class LunaTUI(App):
         if event.button.id == "github_new":
             self.github_create = not self.github_create
             self._update_github_button()
+            journal_label = "GitHub" if self.mode == "github" else "Local"
+            github_status = "activée" if self.github_create else "désactivée"
             self.notify_ok(
-                "Création GitHub activée (dépôt privé) pour le prochain /project ou /new."
-                if self.github_create else "Création locale uniquement (GitHub désactivé)."
+                f"Création GitHub {github_status} {journal_label} pour le prochain /project ou /new."
             )
             try:
                 self.query_one("#prompt", Input).focus()
@@ -907,6 +928,8 @@ class LunaTUI(App):
             elif cmd == "/logs":
                 self.action_show_tab("logs")
                 self.refresh_state(force=True)
+            elif cmd == "/memory-cleanup":
+                self._cmd_memory_cleanup()
             elif cmd == "/copy":
                 self.action_copy_tab()
             elif cmd == "/pause":
@@ -965,11 +988,12 @@ class LunaTUI(App):
         rs = _read_json(store.path("RUN_STATE.json"))
         tasks = store.list_tasks()
         counts: dict[str, int] = {}
+        journal_label = "GitHub" if self.mode == "github" else "Local"
         for t in tasks:
             counts[t.statut] = counts.get(t.statut, 0) + 1
         lines = [
             f"Projet : {self.project_dir}",
-            f"Mode : {self.mode} ({MODE_LABELS.get(self.mode, '')}) · démo={self.demo}",
+            f"Mode : {self.mode} ({journal_label}) · démo={self.demo}",
             f"Mission : {etat.get('mission', '?')} · phase {etat.get('phase', '?')} · cycle {rs.get('cycle', 0)}/{rs.get('max_cycles', '?')}",
             f"Tâches : {counts}",
             f"Run : running={rs.get('running')} paused={rs.get('paused')} exit={rs.get('exit_reason', '')}",
@@ -981,27 +1005,50 @@ class LunaTUI(App):
         self.action_show_tab("chat")
         self._write_system("\n".join(lines))
 
+    def _cmd_memory_cleanup(self) -> None:
+        report = load_report(self.store.path("MEMORY_CLEANUP.json"))
+        if not report:
+            self._write_system("Aucun rapport de nettoyage mémoire. Il est produit périodiquement pendant une mission réelle.")
+            return
+        withheld = report.get("withheld_possible_secrets", [])
+        lines = [
+            f"Rapport mémoire — {report.get('generated_utc', '?')} · cycle {report.get('cycle', '?')}",
+            f"Entrées analysées : {report.get('analyzed', 0)} · références exclues (secret possible) : {len(withheld) if isinstance(withheld, list) else 0}",
+            f"Résumé : {report.get('summary') or '—'}",
+            "Aucune entrée n'a été modifiée. Vérifie les propositions avant d'utiliser memory_forget.",
+        ]
+        for item in report.get("suggestions", []):
+            lines.append(f"- {item.get('ref', '?')} [{item.get('confidence', 'low')}] {item.get('reason', '')}")
+        if not report.get("suggestions"):
+            lines.append("Aucune suggestion.")
+        self._write_system("\n".join(lines))
+
     def _cmd_mode(self, arg: str) -> None:
         if not arg:
-            self._write_system(f"Mode actuel : {self.mode} ({MODE_LABELS.get(self.mode, '')}). Modes : cockpit, atelier, amiral.")
+            journal_label = "GitHub" if self.mode == "github" else "Local"
+            self._write_system(f"Mode actuel : {self.mode} ({journal_label}). Modes : local, github.")
             self.action_show_tab("chat")
             return
         mode = arg.strip().lower()
-        if mode not in MODE_PRESETS:
-            self.notify_err("Mode inconnu (cockpit, atelier, amiral).")
+        if mode not in ("local", "github"):
+            self.notify_err("Mode inconnu (local ou github).")
             return
         if self._worker_alive() and mode != self.mode:
             self.notify_err("Mission en cours : termine-la ou arrête-la avant de changer de mode.")
             return
         self.mode = mode
-        self.settings = self.settings.with_mode(mode)
+        self.github_create = (mode == "github")
+        self.settings = replace(self.settings, git_enabled=(mode == "github"),
+                                git_auto_branch=(mode == "github"),
+                                git_auto_commit=(mode == "github"))
         try:
             self.store.ensure_structure()
             self.store.path("MODE").write_text(mode + "\n", encoding="utf-8")
-            self.store.append_journal("humain", "mode", f"Mode d'équipe réglé sur « {MODE_LABELS[mode]} »")
+            journal_label = "GitHub" if mode == "github" else "Local"
+            self.store.append_journal("humain", "mode", f"Mode d'équipe réglé sur « {journal_label} »")
         except Exception:
             pass
-        self.notify_ok(f"Mode d'équipe : {MODE_LABELS[mode]}")
+        self.notify_ok(f"Mode d'équipe : {journal_label}")
         self.refresh_state(force=True)
 
     def _cmd_approval(self, action: str, arg: str) -> None:
@@ -1054,7 +1101,10 @@ class LunaTUI(App):
         mode = _read_mode_file(self.project_dir)
         if mode and mode != self.mode:
             self.mode = mode
-            self.settings = self.settings.with_mode(mode)
+            self.github_create = (mode == "github")
+            self.settings = replace(self.settings, git_enabled=(mode == "github"),
+                                    git_auto_branch=(mode == "github"),
+                                    git_auto_commit=(mode == "github"))
         self._reset_views()
         self.notify_ok(f"Projet actif : {self.project_dir}")
         if create and self.github_create:
@@ -1071,8 +1121,9 @@ class LunaTUI(App):
                     self.store.append_journal("humain", "github-erreur", str(res.get("error", ""))[:200])
                 except Exception:
                     pass
-            self.github_create = False
-            self._update_github_button()
+        # La création GitHub est une action ponctuelle : on revient en mode local après.
+        self.github_create = False
+        self._update_github_button()
         self.refresh_state(force=True)
 
     def _reset_views(self) -> None:
