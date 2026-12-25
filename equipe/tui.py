@@ -186,6 +186,12 @@ class LunaTUI(App):
         self._tasks_key = ""
         self._git_key = ""
         self._mcp_key = ""
+        self._journal_sig: tuple[int, int] | None = None
+        self._chat_sig: tuple[int, int] | None = None
+        self._git_at = 0.0
+        self._files_at = 0.0
+        self._mcp_at = 0.0
+        self._last_tab = ""
         self._files: list[str] = []
         self._git_diff_text = ""
         self._git_diff_title = ""
@@ -306,13 +312,35 @@ class LunaTUI(App):
             pass
         self.query_one("#prompt", Input).focus()
         self._tui_ready = True
+        self._last_tab = self._active_tab()
         self.refresh_state(force=True)
-        self.set_interval(0.6, self._tick)
+        self.set_interval(0.8, self._tick)
         self.call_after_refresh(self._maybe_auto_resume)
 
     # ------------------------------------------------------------------ polling
+    def _active_tab(self) -> str:
+        try:
+            return str(self.query_one("#tabs", TabbedContent).active or "flow")
+        except Exception:
+            return "flow"
+
+    @staticmethod
+    def _file_sig(path: Path | None) -> tuple[int, int] | None:
+        if path is None:
+            return None
+        try:
+            st = path.stat()
+            return (st.st_mtime_ns, st.st_size)
+        except OSError:
+            return None
+
     def _tick(self) -> None:
-        self.refresh_state()
+        tab = self._active_tab()
+        if tab != self._last_tab:
+            self._last_tab = tab
+            self.refresh_state(force=True)
+        else:
+            self.refresh_state()
 
     def action_force_refresh(self) -> None:
         self.refresh_state(force=True)
@@ -409,13 +437,20 @@ class LunaTUI(App):
                 except Exception:
                     pass
             self._render_header(etat, rs, tasks, running, paused)
-            self._render_agents(etat, tasks, running)
-            self._render_tasks(tasks, rs)
-            self._render_journal(store, exists, force)
-            self._render_chat(store, exists, force)
-            self._render_files(store, exists, force)
-            self._render_git(force)
-            self._render_mcp(store, exists, force)
+            active = self._active_tab()
+            if force or active == "flow":
+                self._render_agents(etat, tasks, running)
+                self._render_tasks(tasks, rs)
+            if force or active == "journal":
+                self._render_journal(store, exists, force)
+            if force or active == "chat":
+                self._render_chat(store, exists, force)
+            if force or active == "files":
+                self._render_files(store, exists, force)
+            if force or active == "git":
+                self._render_git(force)
+            if force or active == "mcp":
+                self._render_mcp(store, exists, force)
             self._update_hint(running, paused, etat)
         except Exception as exc:  # pragma: no cover - garde-fou TUI
             try:
@@ -501,8 +536,10 @@ class LunaTUI(App):
 
     def _render_tasks(self, tasks: list, rs: dict) -> None:
         parts = []
+        runtime: dict[str, dict[str, Any]] = {}
         for t in tasks:
             rt = self.store.read_runtime(t.id)
+            runtime[t.id] = rt
             test = rt.get("test") or {}
             parts.append(f"{t.id}:{t.statut}:{t.titre}:{t.debut_utc}:{bool(test.get('ok'))}:{bool(rt.get('en_attente_approbation'))}:{bool(rt.get('approbation'))}:{_short(t.retour_revue, 60)}")
         key = "|".join(parts) + f"|{rs.get('cycle')}|{rs.get('paused')}"
@@ -518,13 +555,13 @@ class LunaTUI(App):
         order = {"doing": 0, "review": 1, "todo": 2, "blocked": 3, "done": 4, "cancelled": 5}
         for t in sorted(tasks, key=lambda x: (order.get(x.statut, 9), x.id)):
             color = colors.get(t.statut, "#8c97ba")
-            test = self.store.read_runtime(t.id).get("test") or {}
+            rt = runtime.get(t.id, {})
+            test = rt.get("test") or {}
             badge = ""
             if t.statut in ("review", "done", "blocked") and test:
                 badge = " [bold #62f0c5]test OK[/]" if test.get("ok") else f" [bold #ff6b7a]test KO ({test.get('code', '?')})[/]"
             extra = ""
             if t.statut == "review":
-                rt = self.store.read_runtime(t.id)
                 if rt.get("en_attente_approbation") and not rt.get("approbation"):
                     extra = " [bold #ffcf6b]⏳ validation humaine (mode amiral)[/]"
                 elif rt.get("approbation"):
@@ -538,6 +575,10 @@ class LunaTUI(App):
 
     def _render_journal(self, store: EquipeStore, exists: bool, force: bool) -> None:
         log = self.query_one("#journal_log", RichLog)
+        sig = self._file_sig(store.journal_path()) if exists else None
+        if not force and sig == self._journal_sig:
+            return
+        self._journal_sig = sig
         rows = store.read_journal(limit=400) if exists else []
         if force or len(rows) < self._journal_seen:
             log.clear()
@@ -558,8 +599,12 @@ class LunaTUI(App):
 
     def _render_chat(self, store: EquipeStore, exists: bool, force: bool) -> None:
         log = self.query_one("#chat_log", RichLog)
+        sig = self._file_sig(store.chat_path()) if exists else None
+        if not force and sig == self._chat_sig:
+            return
+        self._chat_sig = sig
         rows = store.list_chat(limit=500) if exists else []
-        if force or len(rows) < self._chat_seen:
+        if len(rows) < self._chat_seen:
             log.clear()
             self._chat_seen = 0
         if len(rows) == self._chat_seen:
@@ -576,6 +621,10 @@ class LunaTUI(App):
             log.write("[dim]Aucun message. Pendant une mission, tape simplement ton message puis Entrée.[/]")
 
     def _render_files(self, store: EquipeStore, exists: bool, force: bool) -> None:
+        now = time.monotonic()
+        if not force and now - self._files_at < 3.0:
+            return
+        self._files_at = now
         files = store.project_tree(max_entries=500) if exists else []
         if force or files != self._files:
             self._files = files
@@ -591,6 +640,10 @@ class LunaTUI(App):
             )
 
     def _render_git(self, force: bool) -> None:
+        now = time.monotonic()
+        if not force and now - self._git_at < 2.5:
+            return
+        self._git_at = now
         gs = git_tools.git_status(self.project_dir)
         key = json.dumps({"r": gs["is_repo"], "b": gs["branch"], "c": gs["changed"], "l": gs["commits"][:8],
                           "br": gs["branches"], "rm": gs["remotes"]}, sort_keys=True, ensure_ascii=False)
@@ -639,6 +692,10 @@ class LunaTUI(App):
             diff_log.write("[dim]Aucun diff affiché — lance /git diff pour voir les modifications en cours.[/]")
 
     def _render_mcp(self, store: EquipeStore, exists: bool, force: bool) -> None:
+        now = time.monotonic()
+        if not force and now - self._mcp_at < 3.0:
+            return
+        self._mcp_at = now
         try:
             servers = mcp_tools.list_servers(self.project_dir)
             defaults = mcp_tools.available_defaults(self.project_dir)
@@ -920,9 +977,19 @@ class LunaTUI(App):
         self._tasks_key = ""
         self._git_key = ""
         self._mcp_key = ""
+        self._journal_sig = None
+        self._chat_sig = None
+        self._git_at = 0.0
+        self._files_at = 0.0
+        self._mcp_at = 0.0
         self._files = []
         self._git_diff_text = ""
         self._git_diff_title = ""
+        for selector in ("#chat_log", "#journal_log"):
+            try:
+                self.query_one(selector, RichLog).clear()
+            except Exception:
+                pass
 
     def _send_chat(self, text: str) -> None:
         store = self.store

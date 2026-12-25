@@ -102,7 +102,7 @@ L'historique de commandes n'est pas persistant (relance `/help` pour la liste).
 | `Entrée` (dans Fichiers) | Ouvrir le fichier sélectionné dans `nano --view` (lecture seule) |
 | `↑` / `↓` | Naviguer dans la liste des fichiers (onglet Fichiers) ou l'historique du champ de saisie |
 
-Le TUI sonde `.equipe/` toutes les **0,6 s** ; inutile de rafraîchir à la main sauf blocage perçu.
+Le TUI sonde `.equipe/` toutes les **0,8 s** ; inutile de rafraîchir à la main sauf blocage perçu. Seul l'onglet actif est rendu à chaque tick (changement d'onglet = rafraîchissement complet immédiat) ; `git status`, l'arbre des fichiers et la config MCP sont mis en cache/throttlés (2,5 à 3 s), et Journal/Chat ne sont relus que si leur fichier change — d'où une interface fluide même sur un gros projet.
 
 **Copier** : glisser la souris pour sélectionner du texte dans n'importe quel onglet puis `Ctrl+C`, ou `Ctrl+Y` pour copier tout l'onglet actif (coller avec `Ctrl+V` ou clic droit du terminal).
 

@@ -208,6 +208,13 @@ class TuiTests(unittest.IsolatedAsyncioTestCase):
                         app.action_copy_tab()
                         cp.assert_called_once()
                         self.assertIn("coordinateur", cp.call_args[0][0])
+                    # Les rafraîchissements ordinaires ne lancent pas git_status hors onglet Git
+                    with mock.patch("equipe.tui.git_tools.git_status") as git_mock:
+                        app.refresh_state()
+                        git_mock.assert_not_called()
+                        app.action_show_tab("git")
+                        app.refresh_state(force=True)
+                        git_mock.assert_called_once()
 
     async def test_no_auto_resume_when_mission_terminated(self):
         with tempfile.TemporaryDirectory() as tmp:
