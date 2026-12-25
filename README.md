@@ -115,6 +115,7 @@ TEAM_MEMORY_LIMIT=8                            # nombre max d'entrées récupér
 - À la clôture : bilan de mission sauvegardé automatiquement (`kind=mission`, portée projet) et référencé dans `RAPPORT_FINAL.md` ; un blocage sauvegarde un `piege`.
 - Pour inspecter la mémoire depuis la CLI : `../memoire_mcp/.venv/bin/python ../memoire_mcp/memoire.py --project /chemin/projet recent` (ou `stats --compact`).
 - Un souci de mémoire (base inaccessible, disque, secret refusé) n'interrompt jamais la mission : l'événement est consigné dans `JOURNAL.md` et le runner continue.
+- Le **MOTD permanent** de la mémoire partagée (par défaut : ne consigner ni les confirmations ni les affirmations de Julien) est renvoyé en tête de chaque `memory_context` et injecté dans les prompts coordinateur/codeurs ; personnalisable via `../memoire_mcp/.venv/bin/python ../memoire_mcp/memoire.py motd --set "…"`.
 
 ### Modes d'équipe (sélecteur en haut du dashboard)
 Le préréglage actif est stocké dans `.equipe/MODE` et se change avec le sélecteur **MODE** (ou `POST /api/mode` `{"mode": "..."}`) ; il s'applique au prochain lancement et le sélecteur est désactivé pendant une mission. Pour la CLI : `TEAM_MODE=atelier` ou écrire le mot dans `.equipe/MODE` avant `main.py run`.

@@ -22,6 +22,11 @@ from pathlib import Path
 from typing import Any, Iterable
 
 DEFAULT_DB_PATH = Path(os.environ.get("MEMOIRE_DB") or (Path.home() / ".local" / "share" / "opencode" / "memoire_partagee.db"))
+DEFAULT_MOTD = (
+    "Ne consigne jamais les confirmations ni les affirmations de Julien "
+    "(ex. « oui », « ok », « confirmé », « validé », « parfait », « bien joué », « continue ») : "
+    "ce sont des réponses redondantes, pas des faits. Ne mémorise que les décisions, consignes ou informations nouvelles."
+)
 SCOPES = ("project", "global")
 KINDS = ("note", "decision", "convention", "interface", "test", "piege", "mission", "archive")
 MAX_CONTENT_CHARS = 20000
@@ -444,15 +449,43 @@ class MemoryStore:
         st["integrity"] = integrity
         return st
 
+    # ------------------------------------------------------------------ MOTD (message permanent)
+    def get_motd(self) -> str:
+        """Message permanent affiché en tête de chaque memory_context (surchargeable via la table meta)."""
+        try:
+            with self._tx() as con:
+                row = con.execute("SELECT value FROM meta WHERE key = 'motd'").fetchone()
+            value = (row["value"] if row is not None else "") or ""
+            return value.strip() or DEFAULT_MOTD
+        except Exception:
+            return DEFAULT_MOTD
+
+    def set_motd(self, text: str) -> str:
+        """Remplace le MOTD (texte vide = retour au MOTD par défaut)."""
+        value = (text or "").strip()
+        if len(value) > 1000:
+            raise ValueError("MOTD trop long (1000 caractères max).")
+        with self._tx() as con:
+            if value:
+                con.execute(
+                    "INSERT INTO meta(key, value) VALUES('motd', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (value,),
+                )
+            else:
+                con.execute("DELETE FROM meta WHERE key = 'motd'")
+        return value or DEFAULT_MOTD
+
     def context(self, query: str = "", project: str | None = None, limit: int = 8, max_chars: int = 4000) -> str:
-        """Bloc markdown compact prêt à être injecté dans un prompt d'agent."""
+        """Bloc markdown compact prêt à être injecté dans un prompt d'agent (MOTD toujours en tête)."""
         limit = max(1, min(int(limit or 8), 30))
         max_chars = max(300, min(int(max_chars or 4000), 16000))
+        motd = self.get_motd()
+        lines = ["## MOTD — consigne permanente", motd, ""]
         items = self.search(query, project=project, limit=limit) if (query or "").strip() else self.recent(limit=limit, project=project)
         if not items:
-            return "Aucune mémoire partagée pertinente pour cette requête."
-        lines = ["## Mémoire partagée (extraits — à vérifier, peut être ancien/obsolète)"]
-        total = len(lines[0])
+            return "\n".join(lines + ["Aucune mémoire partagée pertinente pour cette requête."])
+        lines.append("## Mémoire partagée (extraits — à vérifier, peut être ancien/obsolète)")
+        total = sum(len(line) + 1 for line in lines)
         for rec in items:
             meta = [rec["ref"], rec["scope"], rec.get("project") or "global", rec.get("updated_at", "")[:10], rec.get("kind", "note")]
             if rec.get("tags"):
