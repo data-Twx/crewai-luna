@@ -48,6 +48,13 @@ CODER_SCHEMA = {
 }
 
 
+def _tools_block(settings: Settings) -> str:
+    tools = dict(getattr(settings, "tools", {}) or {})
+    if not tools:
+        return "(aucun outil déclaré dans .env — utilise les commandes standard : python3, bash, git, grep, test)"
+    return "\n".join(f"- {name} : {path}" for name, path in sorted(tools.items()))
+
+
 def _truncate(text: str, limit: int) -> str:
     text = (text or "").strip()
     return text if len(text) <= limit else text[:limit] + "\n…[tronqué]"
@@ -103,6 +110,9 @@ Tu ne codes JAMAIS. Tu découpes, assignes, relis et valides. Réponds UNIQUEMEN
 - mission: {etat.get('mission', '?')} ; phase: {etat.get('phase', '?')}
 - tâches: {etat.get('taches', '?')}
 - agents: agentCodage1={etat.get('agentCodage1', '?')} ; agentCodage2={etat.get('agentCodage2', '?')}
+
+## OUTILS DISPONIBLES (interpréteurs / compilateurs — chemins réels à utiliser dans test_commande)
+{_tools_block(settings)}
 
 ## ARBORESCENCE DU PROJET (aperçu, hors .equipe)
 {chr(10).join(tree) if tree else '(projet vide)'}
@@ -193,6 +203,9 @@ Le moteur (hors de toi) écrira les fichiers que tu fournis, puis exécutera tes
 
 ### Retour de revue éventuel
 {task.retour_revue or '(aucun)'}
+
+## OUTILS DISPONIBLES (interpréteurs / compilateurs — chemins réels)
+{_tools_block(settings)}
 
 ## ARBORESCENCE ACTUELLE DU PROJET (hors .equipe)
 {chr(10).join(tree) if tree else '(projet vide)'}

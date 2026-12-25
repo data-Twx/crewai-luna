@@ -41,14 +41,14 @@ crewai --help                                # aide de la TUI
 │ ◇ LUNA TUI  /chemin/projet  mode atelier (Atelier — Git auto)  git mission/… │  ← en-tête (2 lignes)
 │ mission: EN COURS  phase EXECUTION  cycle 2/40  tâches done 1 · doing 1 …    │
 ├───────────────────────────────────────────────────────────────────────────────┤
-│ Flux | Journal | Chat | Fichiers | Git | MCP                                  │  ← onglets F1–F6
+│ Flux | Journal | Chat | Fichiers | Git | MCP | Logs                           │  ← onglets F1–F7
 │ [C] coordinateur (actif)  [01] agentCodage1 (actif — T-0002)  [02] …          │  ← agents (onglet Flux)
 │ DOING    T-0002 Créer le module luna …     agentCodage2 · P0                   │  ← tâches + tests
 │ DONE     T-0001 Créer le module hello …    test OK                             │
 ├───────────────────────────────────────────────────────────────────────────────┤
 │ ❯ [ Mission, message au coordinateur, ou /help … ]                            │  ← saisie (toujours là)
 ├───────────────────────────────────────────────────────────────────────────────┤
-│ Au repos — tape une mission… · /help · F1–F6 onglets · /quit                  │  ← aide contextuelle
+│ Au repos — tape une mission… · /help · F1–F7 onglets · /quit                  │  ← aide contextuelle
 │ Ctrl+Q Quitter  Ctrl+P Pause/Reprendre  Ctrl+S Shell  Ctrl+R Rafraîchir …      │  ← pied Textual
 └───────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -69,6 +69,7 @@ crewai --help                                # aide de la TUI
 | **Fichiers** | `F4` | Liste des fichiers du projet (`.equipe/`, `.git`, dépendances exclus). `↑↓` + `Entrée` = ouvre le fichier dans **`nano --view`** (lecture seule) en suspendant le TUI. |
 | **Git** | `F5` | Branche, propreté, modifications, branches, 10 derniers commits + panneau diff (après `/git diff`). |
 | **MCP** | `F6` | Serveurs MCP déclarés dans `opencode.json` du projet (type, état, commande/URL) et modèles prêts à ajouter (`memoire-partagee`, `agentswired`). `/mcp` sans argument ouvre cet onglet. |
+| **Logs** | `F7` | Journal brut du dernier run runner (`/tmp/luna-tui-<projet>-<pid>.log`) : préflight LLM, erreurs, tracebacks, événements CrewAI. `/logs` l'ouvre ; `Ctrl+Y` le copie. |
 
 ---
 
@@ -92,21 +93,23 @@ L'historique de commandes n'est pas persistant (relance `/help` pour la liste).
 
 | Touche | Action |
 | --- | --- |
-| `F1` … `F6` | Aller à l'onglet Flux / Journal / Chat / Fichiers / Git / MCP |
+| `F1` … `F7` | Aller à l'onglet Flux / Journal / Chat / Fichiers / Git / MCP / Logs |
 | `Ctrl+P` | **Pause / Reprendre** (pause coopérative : le runner s'arrête au prochain point sûr, fichier `.equipe/PAUSE`) |
 | `Ctrl+S` | Ouvrir un **shell bash** interactif dans le projet (le TUI se suspend ; `exit` pour revenir) — refusé si une mission tourne |
 | `Ctrl+R` | Rafraîchir immédiatement tous les panneaux |
 | `Ctrl+C` / `Super+C` | Copier le texte sélectionné à la souris (glisser sur l'onglet Flux, Chat, etc.) |
-| `Ctrl+Y` | Copier tout le contenu de l'onglet actif (Flux, Journal, Chat, Fichiers, Git, MCP) dans le presse-papiers |
+| `Ctrl+Y` / `/copy` | Copier tout le contenu de l'onglet actif (Flux, Journal, Chat, Fichiers, Git, MCP, Logs) dans le presse-papiers |
 | `Ctrl+Q` | Quitter (arrête proprement la mission gérée : `STOP` + `SIGINT`) |
 | `Entrée` (dans Fichiers) | Ouvrir le fichier sélectionné dans `nano --view` (lecture seule) |
 | `↑` / `↓` | Naviguer dans la liste des fichiers (onglet Fichiers) ou l'historique du champ de saisie |
 
 Le TUI sonde `.equipe/` toutes les **0,8 s** ; inutile de rafraîchir à la main sauf blocage perçu. Seul l'onglet actif est rendu à chaque tick (changement d'onglet = rafraîchissement complet immédiat) ; `git status`, l'arbre des fichiers et la config MCP sont mis en cache/throttlés (2,5 à 3 s), et Journal/Chat ne sont relus que si leur fichier change — d'où une interface fluide même sur un gros projet.
 
-**Copier** : glisser la souris pour sélectionner du texte dans n'importe quel onglet puis `Ctrl+C`, ou `Ctrl+Y` pour copier tout l'onglet actif (coller avec `Ctrl+V` ou clic droit du terminal).
+**Copier** : `Ctrl+Y` (ou `/copy`) copie tout l'onglet actif, sans sélection préalable — le plus fiable. Pour une portion précise : glisser la souris — ou **Shift+glisser** si ton terminal capture le glisser pour sa propre sélection — puis `Ctrl+C` (ou le copier natif du terminal). Coller avec `Ctrl+V` / clic droit.
 
-**Réouverture / reprise automatique** : en lançant `crewai` dans un dossier qui contient déjà une mission non terminée (états `EN_COURS`, `A_INITIALISER`, `ANNULEE`, `BLOQUEE`, `EN_PAUSE`), le TUI relance automatiquement le runner en mode reprise (`--continue` implicite, sans archiver `.equipe/`) ; une mission `TERMINEE` n'est pas relancée. Si le `pid` enregistré dans `RUN_STATE.json` n'existe plus, l'état `running` est considéré comme obsolète et la mission est reprise.
+**Chat sans retour ?** Vérifie l'onglet **F7 Logs** : si le runner affiche `Configuration LLM incomplète`, `OPENAI_API_KEY` n'était pas exportée dans le terminal qui a lancé `crewai` (ou `LLM_BASE_URL` est vide). Exporte la clé dans ce terminal puis relance `crewai`.
+
+**Réouverture / reprise automatique** : en lançant `crewai` dans un dossier qui contient déjà une mission non terminée (états `EN_COURS`, `A_INITIALISER`, `ANNULEE`, `BLOQUEE`, `EN_PAUSE`), le TUI relance automatiquement le runner en mode reprise (`--continue` implicite, sans archiver `.equipe/`) ; une mission `TERMINEE` n'est pas relancée. Si le `pid` enregistré dans `RUN_STATE.json` n'existe plus, l'état `running` est considéré comme obsolète et la mission est reprise. Un message tapé dans le chat alors que la mission n'est pas terminée mais que le runner est arrêté est enregistré **et** relance la mission.
 
 ---
 
@@ -117,7 +120,9 @@ Le TUI sonde `.equipe/` toutes les **0,8 s** ; inutile de rafraîchir à la main
 | --- | --- |
 | `/run <mission>` | Lancer une nouvelle mission (archive l'ancien `.equipe/`, crée la branche selon le mode). |
 | `/continue` | Relancer **sans archiver** la mission existante (utile après `BLOQUEE`, `ANNULEE`, arrêt ou pause). Sur une mission déjà `TERMINEE`, le runner s'arrête en le signalant ; utilise `/run` pour une nouvelle mission. |
-| `/chat <texte>` | Envoyer un message au coordinateur (même au repos). ⚠ Au repos suivi d'un `/run`, le message sera archivé avec l'ancien `.equipe/` ; réserve-le à une mission en cours ou à `/continue`. |
+| `/chat <texte>` | Envoyer un message au coordinateur. Si la mission existante n'est pas terminée et que le runner est arrêté, le message est enregistré puis la mission **reprend automatiquement** pour qu'il soit traité. ⚠ Au repos suivi d'un `/run`, le message sera archivé avec l'ancien `.equipe/`. |
+| `/logs` | Ouvrir l'onglet **Logs** (F7) : journal du dernier run runner. |
+| `/copy` | Copier tout le contenu de l'onglet actif dans le presse-papiers (équivalent `Ctrl+Y`). |
 | `/pause` · `/resume` | Poser / retirer `.equipe/PAUSE` (même effet que `Ctrl+P`). |
 | `/stop` | Demander l'arrêt de la mission (`STOP` + `SIGINT` au process géré). |
 | `/mode` | Afficher le mode actuel. |

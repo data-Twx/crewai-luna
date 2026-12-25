@@ -29,6 +29,14 @@ def _env(name: str, default: str = "") -> str:
     return (os.environ.get(name) or default).strip()
 
 
+def _tools_from_env() -> dict[str, str]:
+    tools: dict[str, str] = {}
+    for key, value in os.environ.items():
+        if key.startswith("TOOL_") and (value or "").strip():
+            tools[key[5:].lower()] = value.strip()
+    return tools
+
+
 @dataclass
 class Settings:
     project_dir: Path
@@ -39,6 +47,7 @@ class Settings:
     api_key: str = field(default_factory=lambda: _env("LLM_API_KEY", "") or _env("OPENAI_API_KEY", ""))
     temperature: float = field(default_factory=lambda: float(_env("LLM_TEMPERATURE", "1") or 1))
     reasoning_effort: str = field(default_factory=lambda: (_env("LLM_REASONING_EFFORT", "high") or "high").lower())
+    tools: dict[str, str] = field(default_factory=_tools_from_env)
     max_tokens: int = field(default_factory=lambda: int(_env("LLM_MAX_TOKENS", "4096") or 4096))
     max_cycles: int = field(default_factory=lambda: int(_env("TEAM_MAX_CYCLES", "40") or 40))
     max_retries: int = field(default_factory=lambda: int(_env("LLM_MAX_RETRIES", "2") or 2))
@@ -99,6 +108,7 @@ class Settings:
             "model": self.model,
             "provider": self.provider,
             "reasoning_effort": self.reasoning_effort,
+            "tools": dict(self.tools),
             "base_url": self.base_url or "(endpoint OpenAI par défaut)",
             "project_dir": str(self.project_dir),
             "max_cycles": self.max_cycles,

@@ -43,6 +43,8 @@ HELP_TEXT = """Commandes Luna TUI
     /run <mission>          lancer une nouvelle mission (fresh)
     /continue               reprendre/relancer la mission existante sans archiver .equipe
     /chat <texte>           envoyer un message au coordinateur (même au repos)
+    /logs                   ouvrir l'onglet Logs (journal du dernier run runner)
+    /copy                   copier tout l'onglet actif dans le presse-papiers
     /pause  /resume         pause coopérative / reprise (ou Ctrl+P)
     /stop                   arrêter la mission en cours
     /mode [cockpit|atelier|amiral]   afficher ou changer le mode d'équipe
@@ -75,8 +77,8 @@ HELP_TEXT = """Commandes Luna TUI
     /mcp add <nom> remote <url>           ajouter un serveur distant (ex. /mcp add wire remote http://127.0.0.1:10240/mcp)
     /mcp add memoire-partagee | agentswired   modèles prêts à l'emploi
     /mcp remove <nom>       retirer un serveur MCP
-Touches : F1 Flux · F2 Journal · F3 Chat · F4 Fichiers · F5 Git · F6 MCP · Ctrl+R rafraîchir · Ctrl+P pause · Ctrl+S shell
-Copie : glisser la souris pour sélectionner puis Ctrl+C · Ctrl+Y copier tout l'onglet actif
+Touches : F1 Flux · F2 Journal · F3 Chat · F4 Fichiers · F5 Git · F6 MCP · F7 Logs · Ctrl+R rafraîchir · Ctrl+P pause · Ctrl+S shell
+Copie : Ctrl+Y (ou /copy) copie tout l'onglet actif · glisser la souris (ou Shift+glisser) pour sélectionner puis Ctrl+C
 Réouverture : si une mission non terminée existe dans ce dossier, elle est reprise automatiquement
 """
 
@@ -134,6 +136,7 @@ class LunaTUI(App):
     #git_info { height: 1fr; background: #070c18; border: round #263252; padding: 0 1; }
     #git_diff { height: 1fr; background: #05070f; border: round #263252; padding: 0 1; }
     #mcp_log { height: 1fr; background: #070c18; border: round #263252; padding: 0 1; }
+    #logs_log { height: 1fr; background: #05070f; border: round #263252; padding: 0 1; }
     #prompt_bar {
         height: auto; padding: 0 1; background: #0d1326; border-top: solid #263252;
     }
@@ -162,6 +165,7 @@ class LunaTUI(App):
         Binding("f4", "show_tab('files')", "Fichiers"),
         Binding("f5", "show_tab('git')", "Git"),
         Binding("f6", "show_tab('mcp')", "MCP"),
+        Binding("f7", "show_tab('logs')", "Logs"),
     ]
 
     def __init__(self, settings: Settings, demo: bool = False, env_overrides: dict[str, str] | None = None,
@@ -188,9 +192,11 @@ class LunaTUI(App):
         self._mcp_key = ""
         self._journal_sig: tuple[int, int] | None = None
         self._chat_sig: tuple[int, int] | None = None
+        self._logs_sig: tuple[int, int] | None = None
         self._git_at = 0.0
         self._files_at = 0.0
         self._mcp_at = 0.0
+        self._logs_at = 0.0
         self._last_tab = ""
         self._files: list[str] = []
         self._git_diff_text = ""
@@ -298,6 +304,8 @@ class LunaTUI(App):
                 yield RichLog(id="git_diff", markup=True, wrap=True)
             with TabPane("MCP", id="mcp"):
                 yield RichLog(id="mcp_log", markup=True, wrap=True)
+            with TabPane("Logs", id="logs"):
+                yield RichLog(id="logs_log", markup=True, wrap=True)
         with Horizontal(id="prompt_bar"):
             yield Static("❯", id="prompt_label")
             yield Input(placeholder="Mission, message au coordinateur, ou /help …", id="prompt")
@@ -314,6 +322,13 @@ class LunaTUI(App):
         self._tui_ready = True
         self._last_tab = self._active_tab()
         self.refresh_state(force=True)
+        if not self.settings.base_url and not self.settings.api_key:
+            self._write_system(
+                "⚠ Configuration LLM incomplète : ni LLM_BASE_URL ni OPENAI_API_KEY/LLM_API_KEY. "
+                "Exporte OPENAI_API_KEY dans le terminal qui lance `crewai` (ou renseigne crewai_equipe/.env), "
+                "puis relance. Détails dans l'onglet F7 Logs.",
+                error=True,
+            )
         self.set_interval(0.8, self._tick)
         self.call_after_refresh(self._maybe_auto_resume)
 
@@ -390,6 +405,8 @@ class LunaTUI(App):
             blocks = [self._widget_plain_text("#git_info"), self._widget_plain_text("#git_diff")]
         elif tab == "mcp":
             blocks = [self._widget_plain_text("#mcp_log")]
+        elif tab == "logs":
+            blocks = [self._widget_plain_text("#logs_log")]
         else:
             blocks = []
         return "\n\n".join(b.strip("\n") for b in blocks if b and b.strip())
@@ -451,6 +468,8 @@ class LunaTUI(App):
                 self._render_git(force)
             if force or active == "mcp":
                 self._render_mcp(store, exists, force)
+            if force or active == "logs":
+                self._render_logs(force)
             self._update_hint(running, paused, etat)
         except Exception as exc:  # pragma: no cover - garde-fou TUI
             try:
@@ -729,13 +748,49 @@ class LunaTUI(App):
         log.write("[dim]Retirer : /mcp remove <nom>[/]")
         log.write("[dim]ℹ memoire-partagee est aussi installée globalement (OpenCode/Codex) ; cet onglet ne montre que les serveurs écrits dans le opencode.json de CE projet. Utilise /mcp add memoire-partagee pour l'y ajouter.[/]")
 
+    def _render_logs(self, force: bool) -> None:
+        now = time.monotonic()
+        if not force and now - self._logs_at < 1.0:
+            return
+        self._logs_at = now
+        log = self.query_one("#logs_log", RichLog)
+        path = self.proc_log
+        sig = self._file_sig(path) if path is not None else None
+        if not force and sig == self._logs_sig:
+            return
+        self._logs_sig = sig
+        log.clear()
+        log.write(f"[bold #9a8cff]◆ Logs du runner[/] [dim]{escape(str(path) if path else '(aucun run lancé depuis ce TUI)')}[/]")
+        if path is None or not path.exists():
+            log.write("[dim]Aucun log pour l'instant. Lance une mission (/run, Entrée) ou /continue ; les erreurs du runner apparaîtront ici.[/]")
+            return
+        try:
+            raw = path.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            log.write(f"[#ff6b7a]Lecture impossible : {escape(str(exc))}[/]")
+            return
+        lines = raw.splitlines()
+        tail = lines[-300:]
+        if len(lines) > len(tail):
+            log.write(f"[dim]… {len(lines) - len(tail)} ligne(s) précédente(s) masquée(s)[/]")
+        for line in tail:
+            low = line.lower()
+            if any(k in low for k in ("error", "erreur", "exception", "traceback", "échec", "echec", "failed", "400")):
+                log.write(f"[#ff8c99]{escape(line)}[/]")
+            elif line.startswith("==="):
+                log.write(f"[bold #63c8ff]{escape(line)}[/]")
+            elif "préflight" in low or "preflight" in low or "préflight langchain ok" in low:
+                log.write(f"[#62f0c5]{escape(line)}[/]")
+            else:
+                log.write(escape(line))
+
     def _update_hint(self, running: bool, paused: bool, etat: dict) -> None:
         if paused:
             msg = "⏸ EN PAUSE — tape tes consignes puis Entrée (elles partiront à la reprise), /resume ou Ctrl+P pour reprendre, /stop pour arrêter"
         elif running:
             msg = "▶ Mission en cours — tape un message puis Entrée pour le coordinateur · Ctrl+P pause · /stop arrêter · Ctrl+Y copier l'onglet"
         else:
-            msg = "Au repos — tape une mission puis Entrée · /help commandes · F1–F6 onglets · glisser + Ctrl+C ou Ctrl+Y copier · /quit"
+            msg = "Au repos — tape une mission puis Entrée · /help commandes · F1–F7 onglets · Ctrl+Y copier l'onglet · /quit"
         self.query_one("#hint_footer", Static).update(f"[dim]{escape(msg)}[/dim]")
 
     def _write_system(self, text: str, error: bool = False) -> None:
@@ -778,6 +833,9 @@ class LunaTUI(App):
             return
         if self._worker_alive():
             self._send_chat(raw)
+        elif self._has_unfinished_mission():
+            # Mission existante non terminée mais runner arrêté : le message va au coordinateur et la mission reprend.
+            self._send_chat(raw, resume=True)
         else:
             self._start_mission(raw, fresh=True)
 
@@ -804,7 +862,12 @@ class LunaTUI(App):
                 if not arg:
                     self.notify_err("Usage : /chat <message>")
                 else:
-                    self._send_chat(arg)
+                    self._send_chat(arg, resume=(not self._worker_alive() and self._has_unfinished_mission()))
+            elif cmd == "/logs":
+                self.action_show_tab("logs")
+                self.refresh_state(force=True)
+            elif cmd == "/copy":
+                self.action_copy_tab()
             elif cmd == "/pause":
                 if self._worker_alive():
                     self.store.ensure_structure()
@@ -979,9 +1042,11 @@ class LunaTUI(App):
         self._mcp_key = ""
         self._journal_sig = None
         self._chat_sig = None
+        self._logs_sig = None
         self._git_at = 0.0
         self._files_at = 0.0
         self._mcp_at = 0.0
+        self._logs_at = 0.0
         self._files = []
         self._git_diff_text = ""
         self._git_diff_title = ""
@@ -991,14 +1056,38 @@ class LunaTUI(App):
             except Exception:
                 pass
 
-    def _send_chat(self, text: str) -> None:
+    def _has_unfinished_mission(self) -> bool:
+        store = self.store
+        if not store.exists():
+            return False
+        try:
+            mission = store.read_mission_text().strip()
+        except Exception:
+            return False
+        if not mission or "<à remplir>" in mission:
+            return False
+        try:
+            statut = (store.read_etat().get("mission") or "").upper()
+        except Exception:
+            statut = ""
+        return statut not in ("TERMINEE",)
+
+    def _send_chat(self, text: str, resume: bool = False) -> None:
         store = self.store
         store.ensure_structure()
         store.add_chat("humain", text)
         store.append_journal("humain", "chat", _short(text, 160))
-        self.notify_ok("Message envoyé au coordinateur (traité au prochain cycle)" if self._worker_alive() else "Message enregistré dans le chat (sera lu au prochain cycle)")
+        alive = self._worker_alive()
+        if alive:
+            self.notify_ok("Message envoyé au coordinateur (traité au prochain cycle)")
+        elif resume:
+            self.notify_ok("Message enregistré — reprise de la mission pour que le coordinateur le traite")
+        else:
+            self.notify_ok("Message enregistré dans le chat (sera lu au prochain cycle)")
         self.action_show_tab("chat")
         self.refresh_state(force=True)
+        if resume and not alive and self._has_unfinished_mission():
+            self._start_mission("", fresh=False)
 
     def _cmd_cat(self, arg: str) -> None:
         if not arg:

@@ -215,6 +215,24 @@ class TuiTests(unittest.IsolatedAsyncioTestCase):
                         app.action_show_tab("git")
                         app.refresh_state(force=True)
                         git_mock.assert_called_once()
+                    # Onglet Logs : affiche le log du runner et se copie
+                    log_file = Path(tmp) / "runner-test.log"
+                    log_file.write_text("ligne ok\nERREUR_TEST_LOG_42\n", encoding="utf-8")
+                    app.proc_log = log_file
+                    app.action_show_tab("logs")
+                    app.refresh_state(force=True)
+                    await pilot.pause()
+                    with mock.patch.object(app, "copy_to_clipboard") as cp:
+                        app.action_copy_tab()
+                        cp.assert_called_once()
+                        copied_log = cp.call_args[0][0]
+                        self.assertIn("Logs du runner", copied_log)
+                        self.assertIn("ERREUR_TEST_LOG_42", copied_log)
+                    # Chat vers coordinateur sur mission non terminée sans runner : enregistre + relance
+                    with mock.patch.object(app, "_start_mission") as start_chat:
+                        app._send_chat("Message au coordinateur", resume=True)
+                        self.assertIn("Message au coordinateur", (Path(tmp) / ".equipe" / "CHAT.jsonl").read_text(encoding="utf-8"))
+                        start_chat.assert_called_once_with("", fresh=False)
 
     async def test_no_auto_resume_when_mission_terminated(self):
         with tempfile.TemporaryDirectory() as tmp:

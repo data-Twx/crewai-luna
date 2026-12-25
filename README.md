@@ -104,6 +104,8 @@ Règles de résolution :
 
 Pour un serveur compatible OpenAI local (vLLM, Ollama, LiteLLM, etc.) qui sert `gpt-6-luna`, `LLM_BASE_URL=http://127.0.0.1:11434/v1` et aucune clé suffisent.
 
+Outils (optionnel) : le `.env` peut lister les chemins absolus des compilateurs/interpréteurs détectés (`TOOL_PYTHON3=/usr/bin/python3`, `TOOL_NODE=…`, `TOOL_NPM=…`, `TOOL_CARGO=…`, `TOOL_RUSTC=…`, `TOOL_GCC=…`, `TOOL_GXX=…`, `TOOL_GIT=…`, `TOOL_BASH=…`) ; ils sont injectés dans les prompts coordinateur/codeur pour choisir des commandes de test exécutables (`python3`, pas `python`).
+
 Autres réglages : `TEAM_MAX_CYCLES=40`, `TEAM_COMMAND_TIMEOUT=120`, `TEAM_CYCLE_PAUSE=0.5`, `TEAM_MAX_FILE_CHARS=60000`, `LLM_TEMPERATURE=1` (gpt-6-luna n'accepte que 1), `LLM_REASONING_EFFORT=high`, `LLM_MAX_TOKENS=4096`, `LLM_MAX_RETRIES=2`, `DASHBOARD_HOST=127.0.0.1`, `DASHBOARD_PORT=8787`.
 
 ### Mémoire partagée (activée par défaut)
@@ -227,8 +229,8 @@ crewai dashboard --project /mon/projet                        # (ou run, demo, i
 > `textual==8.2.8` est dans `requirements.txt` : relance `bash install.sh` (ou `.venv/bin/pip install -r requirements.txt`) si besoin.
 
 - **Principe** : au repos, tape une **mission** puis Entrée → elle démarre dans le projet (fresh) ; pendant une mission, tape simplement un **message** puis Entrée → il part au coordinateur (chat humain, traité au prochain cycle). Le runner tourne en sous-processus, le TUI observe `.equipe/` en temps réel (rafraîchissement 0,6 s).
-- **Onglets** : `F1` Flux (agents + tâches + tests + validation humaine), `F2` Journal, `F3` Chat coordinateur, `F4` Fichiers (Entrée = `nano --view` lecture seule), `F5` Git (état, branches, commits, diff), `F6` MCP (serveurs du projet + modèles `memoire-partagee`/`agentswired` ; `/mcp` l'ouvre).
-- **Touches** : `Ctrl+P` Pause/Reprendre (pause coopérative), `Ctrl+S` shell bash interactif dans le projet (suspend le TUI, `exit` pour revenir), `Ctrl+R` rafraîchir, `Ctrl+C` copier la sélection souris, `Ctrl+Y` copier tout l'onglet actif, `Ctrl+Q` quitter (arrête proprement la mission gérée).
+- **Onglets** : `F1` Flux (agents + tâches + tests + validation humaine), `F2` Journal, `F3` Chat coordinateur, `F4` Fichiers (Entrée = `nano --view` lecture seule), `F5` Git (état, branches, commits, diff), `F6` MCP (serveurs du projet + modèles `memoire-partagee`/`agentswired` ; `/mcp` l'ouvre), `F7` Logs (journal du runner : préflight LLM, erreurs, tracebacks ; `/logs`).
+- **Touches** : `Ctrl+P` Pause/Reprendre (pause coopérative), `Ctrl+S` shell bash interactif dans le projet (suspend le TUI, `exit` pour revenir), `Ctrl+R` rafraîchir, `Ctrl+Y` / `/copy` copier tout l'onglet actif, `Ctrl+C` copier la sélection (glisser ou Shift+glisser), `Ctrl+Q` quitter (arrête proprement la mission gérée).
 - **Reprise à la réouverture** : relancer `crewai` dans un dossier avec une mission non terminée (`EN_COURS`, `ANNULEE`, `BLOQUEE`, `EN_PAUSE`, `A_INITIALISER`) reprend automatiquement la mission sans archiver `.equipe/` ; une mission `TERMINEE` n'est pas relancée.
 - **Bouton GitHub** : en bas à droite de la saisie, `💻 Local seul` ↔ `🌐 GitHub (privé)` ; activé, le prochain `/project` ou `/new` crée aussi le dépôt GitHub privé et pousse le commit initial.
 - **Commandes** (`/help` en jeu) :
@@ -280,7 +282,7 @@ crewai_equipe/
 │   ├── runner.py              # boucle coordinateur ↔ 2 codeurs, garde-fous, clôture
 │   ├── demo_brain.py          # cerveau démo déterministe (--demo)
 │   ├── dashboard.py           # FastAPI : page + API + sélecteur de projet + nano lecture seule (PTY/WS)
-│   ├── tui.py                 # Luna TUI (Textual) : mission/chat, pause, Git, fichiers/nano, shell, onglets F1–F6 (dont MCP)
+│   ├── tui.py                 # Luna TUI (Textual) : mission/chat, pause, Git, fichiers/nano, shell, onglets F1–F7 (dont MCP et Logs)
 │   ├── github_tools.py        # création dépôt GitHub (API REST) + commit initial + push HTTPS éphémère
 │   ├── mcp_tools.py           # gestion des serveurs MCP du projet dans opencode.json (list/add/remove/defaults)
 │   ├── memory_store.py        # mémoire partagée compressée (SQLite + raw/zlib/lzma), même base que memoire_mcp
