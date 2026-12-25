@@ -125,7 +125,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     def common(p):
-        p.add_argument("--project", default=".", help="Répertoire du projet cible (défaut : dossier courant)")
+        p.add_argument("--project", default=".", help="Répertoire de projet (défaut : dossier courant ; pour dashboard : répertoire initial, modifiable/créable ensuite dans l'interface)")
         p.add_argument("--model", default=None, help="Modèle (défaut env LLM_MODEL ou gpt-6-luna)")
         p.add_argument("--base-url", dest="base_url", default=None, help="Endpoint compatible OpenAI (défaut env LLM_BASE_URL)")
         p.add_argument("--provider", default=None, help="Provider CrewAI (défaut env LLM_PROVIDER ou openai)")

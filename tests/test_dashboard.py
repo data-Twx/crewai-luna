@@ -74,6 +74,55 @@ class DashboardTests(unittest.TestCase):
                 self.assertTrue(status["managed"]["running"] or status["managed"]["returncode"] == 0)
                 self.assertIn("Mission:", log_txt)
 
+    def test_browse_select_create_project_and_run_elsewhere(self):
+        from fastapi.testclient import TestClient
+
+        with tempfile.TemporaryDirectory() as base_tmp, tempfile.TemporaryDirectory() as elsewhere_tmp:
+            base = Path(base_tmp)
+            (base / "projet-existant").mkdir()
+            (base / "projet-existant" / "README.md").write_text("x", encoding="utf-8")
+            settings = Settings(project_dir=base, dry_run=True, max_cycles=12, cycle_pause=0)
+            app = create_app(settings)
+            with TestClient(app) as client:
+                # Parcourir un répertoire arbitraire
+                r = client.get("/api/projects/browse", params={"path": str(base)})
+                self.assertEqual(r.status_code, 200, r.text)
+                data = r.json()
+                self.assertEqual(data["path"], str(base.resolve()))
+                self.assertIn("projet-existant", [d["name"] for d in data["dirs"]])
+                # Créer un nouveau répertoire imbriqué et le sélectionner
+                new_path = base / "mes-projets" / "calculatrice"
+                r = client.post("/api/project/select", json={"path": str(new_path), "create": True})
+                self.assertEqual(r.status_code, 200, r.text)
+                self.assertTrue(r.json()["created"])
+                self.assertTrue(new_path.is_dir())
+                self.assertTrue((new_path / ".equipe" / "ETAT.md").exists())
+                state = client.get("/api/state").json()
+                self.assertEqual(Path(state["project_dir"]), new_path.resolve())
+                self.assertTrue(state["project_exists"])
+                # Un fichier ne peut pas être sélectionné comme répertoire de projet
+                bad = client.post("/api/project/select", json={"path": str(base / "projet-existant" / "README.md"), "create": False})
+                self.assertEqual(bad.status_code, 400)
+                # Lancer une mission dans un autre répertoire créé à la volée
+                target = Path(elsewhere_tmp) / "ailleurs" / "demo"
+                r = client.post("/api/run/start", json={
+                    "mission": "Démo Luna : construire deux modules et leur test d'intégration",
+                    "fresh": True, "demo": True, "project_dir": str(target), "create_project": True,
+                })
+                self.assertEqual(r.status_code, 200, r.text)
+                self.assertEqual(Path(r.json()["project_dir"]), target.resolve())
+                deadline = time.time() + 25
+                mission = None
+                while time.time() < deadline:
+                    time.sleep(0.3)
+                    st = client.get("/api/state").json()
+                    mission = st["etat"].get("mission")
+                    if mission == "TERMINEE" and st["counts"].get("done", 0) == 3:
+                        break
+                self.assertEqual(mission, "TERMINEE")
+                self.assertTrue((target / "src" / "hello.py").exists())
+                self.assertEqual(Path(client.get("/api/state").json()["project_dir"]), target.resolve())
+
 
 if __name__ == "__main__":
     unittest.main()

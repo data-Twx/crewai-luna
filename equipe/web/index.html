@@ -155,6 +155,22 @@
   .modal-actions{display:flex;justify-content:flex-end;gap:9px}
   .toast{position:fixed;bottom:20px;right:20px;z-index:90;max-width:420px;background:#111a33;border:1px solid var(--line-bright);border-radius:12px;padding:11px 14px;font-size:12px;color:var(--text);box-shadow:0 14px 34px rgba(0,0,0,.4);opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none}
   .toast.show{opacity:1;transform:translateY(0)} .toast.err{border-color:rgba(255,107,122,.5);color:#ffd9dd}
+  .mini-btn{cursor:pointer;border:1px solid var(--line-bright);background:rgba(24,32,60,.75);color:var(--muted);border-radius:7px;padding:2px 8px;font-size:10.5px;font-family:var(--mono);transition:.15s;vertical-align:middle}
+  .mini-btn:hover{border-color:var(--mint);color:var(--mint)}
+  .modal-card.wide{width:min(760px,100%)}
+  .pathbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:9px}
+  .pathbar input{flex:1;min-width:180px;background:rgba(5,8,17,.85);border:1px solid var(--line-bright);border-radius:9px;color:var(--text);padding:8px 10px;font-family:var(--mono);font-size:12px;outline:none}
+  .pathbar input:focus{border-color:var(--mint);box-shadow:0 0 0 3px rgba(98,240,197,.1)}
+  .pathinfo{font-family:var(--mono);font-size:10.5px;color:var(--dim);overflow-wrap:anywhere;flex:1}
+  .dirlist{border:1px solid var(--line);border-radius:11px;background:rgba(5,8,17,.55);max-height:230px;overflow:auto;padding:6px;display:flex;flex-direction:column;gap:4px;min-height:70px}
+  .diritem{display:flex;align-items:center;gap:8px;width:100%;text-align:left;cursor:pointer;border:1px solid transparent;background:transparent;color:var(--text);border-radius:8px;padding:7px 9px;font-size:12.5px}
+  .diritem:hover{background:rgba(98,240,197,.07);border-color:rgba(98,240,197,.25)}
+  .diritem .dname{flex:1;font-family:var(--mono);font-size:12px;overflow-wrap:anywhere}
+  .dirbadge{font-family:var(--mono);font-size:9px;color:var(--mint);border:1px solid rgba(98,240,197,.3);background:rgba(98,240,197,.08);border-radius:5px;padding:1px 5px}
+  .dirbadge.muted{color:var(--dim);border-color:var(--line);background:rgba(140,160,255,.06)}
+  .proj-line{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;border:1px solid var(--line);background:rgba(9,13,27,.55);border-radius:10px;padding:8px 10px;margin:0 0 12px;font-family:var(--mono);font-size:11px;color:var(--muted)}
+  .proj-line b{color:var(--cyan);font-weight:500;overflow-wrap:anywhere}
+  #projectModal{z-index:85}
   @media(max-width:1150px){.agents{grid-template-columns:1fr}.hero{grid-template-columns:1fr}.bottom-grid{grid-template-columns:1fr}}
   @media(max-width:760px){.wrap{padding:0 12px 34px}.topbar{padding:12px;flex-wrap:wrap}.topchips{order:3;margin-left:0}.clock{display:none}.kanban{grid-template-columns:repeat(5,210px)}}
   ::-webkit-scrollbar{width:8px;height:8px} ::-webkit-scrollbar-thumb{background:rgba(140,160,255,.22);border-radius:99px} ::-webkit-scrollbar-track{background:transparent}
@@ -188,7 +204,7 @@
       <h1 id="missionTitle">En attente de mission…</h1>
       <p class="mission-text" id="missionText">Lancez une mission ou renseignez .equipe/MISSION.md pour démarrer l'escouade.</p>
       <div class="meta-row">
-        <span><b>PROJET</b> <span id="projectPath">—</span></span>
+        <span><b>PROJET</b> <span id="projectPath">—</span> <button class="mini-btn" id="projectBtn" title="Choisir ou créer le répertoire du projet">📁 Changer / Créer…</button></span>
         <span><b>PHASE</b> <span id="phaseLabel">—</span></span>
         <span><b>CYCLE</b> <span id="cycleLabel">—</span></span>
       </div>
@@ -235,10 +251,42 @@
 <div class="offline" id="offlineNote">Dashboard déconnecté du serveur — nouvel essai…</div>
 <div class="toast" id="toast"></div>
 
+<div class="modal" id="projectModal" role="dialog" aria-modal="true" aria-labelledby="projectModalTitle">
+  <div class="modal-card wide">
+    <h2 id="projectModalTitle">Répertoire du projet</h2>
+    <p>Choisis un dossier existant ou crée un nouveau répertoire, où que tu sois sur la machine. Le dossier de coordination <code>.equipe/</code> y sera créé (sans écraser un projet existant) et la mission démarrera ici.</p>
+    <div class="pathbar">
+      <input id="projectPathInput" placeholder="/chemin/du/projet ou ~/projets/mon-projet" autocomplete="off" spellcheck="false">
+      <button class="btn" id="browseGoBtn" type="button">Aller</button>
+    </div>
+    <div class="pathbar">
+      <button class="btn" id="browseUpBtn" type="button">↑ Parent</button>
+      <button class="btn" id="browseHomeBtn" type="button">🏠 Accueil</button>
+      <span class="pathinfo" id="browseCurrent">—</span>
+    </div>
+    <div class="dirlist" id="projectDirs"><div class="empty">chargement…</div></div>
+    <div class="pathbar" style="margin-top:10px;margin-bottom:0">
+      <input id="newFolderInput" placeholder="Nom du nouveau dossier ici (ex. mon-projet)" autocomplete="off" spellcheck="false">
+      <button class="btn" id="newFolderBtn" type="button">＋ Créer ce dossier</button>
+    </div>
+    <div class="modal-actions" style="margin-top:14px;justify-content:space-between">
+      <button class="btn" id="createPathBtn" type="button" title="Crée tout le chemin saisi s'il n'existe pas, puis le sélectionne">Créer le chemin saisi</button>
+      <span style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
+        <button class="btn" id="cancelProjectBtn" type="button">Fermer</button>
+        <button class="btn primary" id="chooseProjectBtn" type="button">✓ Choisir ce dossier</button>
+      </span>
+    </div>
+  </div>
+</div>
+
 <div class="modal" id="missionModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
   <div class="modal-card">
     <h2 id="modalTitle">Lancer une nouvelle mission</h2>
     <p>Décrivez ce que l'escouade doit construire. Le coordinateur découpera en tranches légères et les deux codeurs s'enchaîneront.</p>
+    <div class="proj-line">
+      <span>📁 Projet cible : <b id="launchProjectLabel">—</b></span>
+      <button class="mini-btn" id="launchProjectBtn" type="button">Changer / Créer…</button>
+    </div>
     <textarea id="missionInput" placeholder="Ex. : Créer une petite API Flask de gestion de tâches avec tests pytest et README…"></textarea>
     <div class="modal-opts">
       <label><input type="checkbox" id="demoCheck"> Mode démo local (sans LLM, pour tester le dashboard)</label>
@@ -254,7 +302,7 @@
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
-  let lastState = null, lastRunStatus = null, modalOpen = false, pollTimer = null, launching = false;
+  let lastState = null, lastRunStatus = null, modalOpen = false, pollTimer = null, launching = false, projectModalOpen = false, currentBrowse = null;
 
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fmtTime = (utc) => { try { const d = new Date(utc); if (isNaN(d)) return '—'; return d.toLocaleTimeString('fr-FR', {hour12:false}); } catch(e){ return '—'; } };
@@ -274,6 +322,7 @@
   function statusOf(state, run) {
     const m = state?.etat?.mission || 'A_INITIALISER';
     if (run?.managed?.running || run?.worker_alive || state?.run?.running || m === 'EN_COURS') return {label:'● en cours', cls:'mint'};
+    if (state?.project_exists === false) return {label:'● aucun projet', cls:'amber'};
     if (m === 'TERMINEE') return {label:'● terminée', cls:'mint'};
     if (m === 'BLOQUEE') return {label:'● bloquée', cls:'red'};
     if (m === 'ANNULEE') return {label:'● arrêtée', cls:'amber'};
@@ -347,9 +396,13 @@
     $('modeChip').textContent = 'mode · ' + mode;
     const st = statusOf(state, run);
     const pill = $('statusPill'); pill.textContent = st.label; pill.className = 'chip ' + st.cls;
-    $('missionTitle').textContent = state.mission?.title || '—';
-    $('missionText').textContent = state.mission?.is_template ? 'Aucune mission chargée. Cliquez sur « Nouvelle mission » pour lancer l\'escouade.' : (state.mission?.text || '—');
-    $('projectPath').textContent = state.project_dir || '—';
+    const noProject = state.project_exists === false;
+    $('missionTitle').textContent = state.mission?.title && !noProject ? state.mission.title : (noProject ? 'Choisis un répertoire de projet' : 'Aucune mission');
+    $('missionText').textContent = noProject
+      ? 'Répertoire introuvable ou non défini. Clique sur « Changer / Créer… » pour choisir un dossier existant ou en créer un nouveau.'
+      : (state.mission?.is_template ? 'Aucune mission chargée. Clique sur « Nouvelle mission » pour lancer l\'escouade.' : (state.mission?.text || '—'));
+    $('projectPath').textContent = (state.project_dir || '—') + (noProject ? ' (absent)' : '');
+    $('launchProjectLabel').textContent = (state.project_dir || '—') + (noProject ? ' (sera créé au lancement)' : '');
     $('phaseLabel').textContent = etat.phase || '—';
     const rs = run?.run_state || state.run || {};
     const cyc = rs.cycle ?? etat.cycle ?? 0, maxc = rs.max_cycles || s.max_cycles || '—';
@@ -368,6 +421,8 @@
     else runLine.innerHTML = '<span class="pulse-dot idle"></span>orchestrateur au repos';
     $('generatedAt').textContent = state.generated_utc ? 'maj ' + fmtTime(state.generated_utc) : '';
     $('stopBtn').disabled = !running;
+    $('projectBtn').disabled = !!running;
+    $('launchProjectBtn').disabled = !!running;
     renderAgents(state.agents || []);
     renderBoard(state.tasks || []);
     renderMessages(state.messages || []);
@@ -398,14 +453,68 @@
     if (!mission) { toast('Décris la mission avant de lancer.', true); return; }
     launching = true; $('launchMissionBtn').disabled = true;
     try {
-      const r = await fetch('/api/run/start', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({mission, fresh, demo})});
+      const r = await fetch('/api/run/start', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({mission, fresh, demo, project_dir: lastState?.project_dir || null, create_project: true})});
       const data = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(data.detail || 'Lancement impossible');
-      toast('Mission lancée — pid ' + (data.pid || '?'));
+      toast('Mission lancée dans ' + (data.project_dir || 'le projet') + ' — pid ' + (data.pid || '?'));
       closeModal(); $('missionInput').value = '';
       await refresh();
     } catch(e) { toast(String(e.message || e), true); }
     finally { launching = false; $('launchMissionBtn').disabled = false; }
+  }
+
+  // ------------------------------------------------------------------ sélecteur de projet
+  function openProjectChooser() {
+    if (lastRunStatus?.managed?.running || lastRunStatus?.worker_alive || lastState?.run?.running) {
+      toast('Arrête la mission en cours avant de changer de répertoire.', true); return;
+    }
+    projectModalOpen = true;
+    $('projectModal').classList.add('open');
+    $('newFolderInput').value = '';
+    const cur = lastState?.project_dir;
+    const exists = lastState?.project_exists !== false;
+    const start = exists && cur ? cur : (lastState?.home || '');
+    loadBrowse(start);
+  }
+  function closeProjectChooser() { projectModalOpen = false; $('projectModal').classList.remove('open'); }
+
+  async function loadBrowse(path) {
+    try {
+      const url = '/api/projects/browse' + (path ? '?path=' + encodeURIComponent(path) : '');
+      const r = await fetch(url, {cache:'no-store'});
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.detail || 'Impossible de parcourir ce répertoire');
+      currentBrowse = data;
+      $('projectPathInput').value = data.path || '';
+      $('browseCurrent').textContent = data.path || '—';
+      $('browseUpBtn').disabled = !data.parent;
+      const dirs = data.dirs || [];
+      $('projectDirs').innerHTML = dirs.length ? dirs.map(d =>
+        `<button type="button" class="diritem" data-path="${esc(d.path)}"><span>📁</span><span class="dname">${esc(d.name)}</span>${d.has_equipe ? '<span class="dirbadge">projet .equipe</span>' : ''}${d.is_empty ? '<span class="dirbadge muted">vide</span>' : ''}</button>`
+      ).join('') : '<div class="empty" style="border:none">aucun sous-répertoire ici</div>';
+    } catch(e) { toast(String(e.message || e), true); }
+  }
+
+  async function selectProject(path, create) {
+    if (!path) { toast('Indique un chemin de répertoire.', true); return false; }
+    try {
+      const r = await fetch('/api/project/select', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({path, create: !!create})});
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.detail || 'Impossible de sélectionner ce répertoire');
+      toast(data.created ? 'Répertoire créé et sélectionné : ' + data.project_dir : 'Projet sélectionné : ' + data.project_dir);
+      closeProjectChooser();
+      await refresh();
+      return true;
+    } catch(e) { toast(String(e.message || e), true); return false; }
+  }
+
+  async function createFolderHere() {
+    const name = $('newFolderInput').value.trim();
+    if (!name) { toast('Donne un nom de nouveau dossier.', true); return; }
+    if (/[\\/]/.test(name) || name === '.' || name === '..') { toast('Nom de dossier invalide (pas de / ni ..).', true); return; }
+    if (!currentBrowse?.path) return;
+    const base = currentBrowse.path.replace(/\/+$/, '');
+    await selectProject(base + '/' + name, true);
   }
 
   async function stopRun() {
@@ -426,10 +535,25 @@
   $('cancelMissionBtn').addEventListener('click', closeModal);
   $('launchMissionBtn').addEventListener('click', launchMission);
   $('stopBtn').addEventListener('click', stopRun);
+  $('projectBtn').addEventListener('click', openProjectChooser);
+  $('launchProjectBtn').addEventListener('click', openProjectChooser);
+  $('cancelProjectBtn').addEventListener('click', closeProjectChooser);
+  $('browseGoBtn').addEventListener('click', () => loadBrowse($('projectPathInput').value.trim()));
+  $('browseUpBtn').addEventListener('click', () => { if (currentBrowse?.parent) loadBrowse(currentBrowse.parent); });
+  $('browseHomeBtn').addEventListener('click', () => loadBrowse(currentBrowse?.home || ''));
+  $('newFolderBtn').addEventListener('click', createFolderHere);
+  $('createPathBtn').addEventListener('click', () => selectProject($('projectPathInput').value.trim(), true));
+  $('chooseProjectBtn').addEventListener('click', () => { if (currentBrowse?.path) selectProject(currentBrowse.path, false); });
+  $('projectDirs').addEventListener('click', (e) => { const b = e.target.closest('.diritem'); if (b && b.dataset.path) loadBrowse(b.dataset.path); });
+  $('projectPathInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); loadBrowse($('projectPathInput').value.trim()); } });
+  $('newFolderInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); createFolderHere(); } });
   $('missionModal').addEventListener('click', (e) => { if (e.target === $('missionModal')) closeModal(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modalOpen) closeModal(); if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && modalOpen) launchMission(); });
-  // Empêcher le vol de focus du polling
-  $('missionInput').addEventListener('input', () => {});
+  $('projectModal').addEventListener('click', (e) => { if (e.target === $('projectModal')) closeProjectChooser(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (projectModalOpen) closeProjectChooser(); else if (modalOpen) closeModal();
+  });
+  document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && modalOpen && !projectModalOpen) launchMission(); });
 
   refresh(); schedule();
 })();

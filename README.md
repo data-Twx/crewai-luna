@@ -9,7 +9,7 @@ Version **Python / CrewAI** de l'équipe de trois agents (1 coordinateur + 2 cod
 - Une mission est confiée à un **coordinateur CrewAI** : il découpe en **tranches légères** (≤ 30 min, ≤ 5 fichiers, 1 objectif, 1 commande de test), les assigne aux deux agents de codage, relit les rapports, relance les tests et accepte/refuse.
 - Les **deux codeurs CrewAI** tournent **en parallèle** (threads) sur des tranches disjointes ; le runner applique leurs fichiers uniquement dans les `fichiers_autorises`, exécute commandes et tests dans la racine du projet avec timeout et garde-fous, puis rend la main au coordinateur.
 - Tout l'état vit dans **`.equipe/`** dans le projet cible (`MISSION.md`, `ETAT.md`, `taches/`, `recu/`, `messages/`, `JOURNAL.md`, `RAPPORT_FINAL.md`, `BACKLOG.md`, etc.).
-- Un **dashboard FastAPI** (thème sombre « Luna ») affiche en direct : mission, progression, cartes des 3 agents, kanban des tranches, messages, journal, log du runner, et permet de **lancer / arrêter une mission**.
+- Un **dashboard FastAPI** (thème sombre « Luna ») affiche en direct : mission, progression, cartes des 3 agents, kanban des tranches, messages, journal, log du runner, et permet de **lancer / arrêter une mission**. Il se lance **depuis n'importe où** et propose un **sélecteur de répertoire** : parcourir le disque, choisir un dossier existant ou **créer un nouveau répertoire** (simple ou imbriqué) où vivra le projet ; la mission démarre ensuite dans ce dossier.
 - **Aucune clé OpenAI requise** : si `LLM_BASE_URL` pointe vers une passerelle compatible OpenAI qui n'exige pas de clé, un marqueur neutre est envoyé. **`OPENAI_API_KEY` (ou `LLM_API_KEY`) est lue automatiquement si présente** : si `LLM_BASE_URL` est vide, l'endpoint OpenAI par défaut est utilisé ; si `LLM_BASE_URL` est renseigné, la clé part vers cet endpoint.
 - **LangChain** est utilisé pour le préflight de connexion au modèle (`ChatOpenAI` + `ChatPromptTemplate` + `StrOutputParser`), **CrewAI** pour les agents et tâches (`Agent`, `Task`, `Crew`, `Process`, `LLM`).
 - Un **mode démo `--demo`** (cerveau déterministe local, sans LLM ni réseau) permet de voir le dashboard et le protocole vivre de bout en bout.
@@ -134,15 +134,25 @@ Le runner affiche à la fin `Mission: TERMINEE|BLOQUEE|ANNULEE (code N)` et le c
 ```bash
 .venv/bin/python main.py dashboard --project /chemin/du/projet --port 8787
 # → http://127.0.0.1:8787
+
+# Depuis n'importe quel dossier de la machine (le dossier courant sert de point de départ,
+# puis on choisit/crée le répertoire du projet directement dans le dashboard) :
+python3 /home/datatwix/devellopement/promptmanager/crewai_equipe/main.py dashboard
 ```
 
 - **Page unique** : `equipe/web/index.html` (aucune ressource externe, polices système, thème sombre néon mint/violet, responsive).
 - **Temps réel** : le JS interroge `/api/state` et `/api/run/status` toutes les 1,5 s.
+- **Sélecteur de projet (bouton « 📁 Changer / Créer… »)** : modale « Répertoire du projet » avec :
+  - champ de chemin (absolu, `~` accepté, ou relatif à ton dossier personnel) + bouton **Aller** ;
+  - navigation **↑ Parent**, **🏠 Accueil**, liste des sous-répertoires (les projets contenant déjà `.equipe/` sont marqués, les dossiers vides aussi) ;
+  - **＋ Créer ce dossier** (nom simple dans le dossier courant) et **Créer le chemin saisi** (crée toute l'arborescence absente) ;
+  - **✓ Choisir ce dossier** pour valider ; `.equipe/` y est initialisé sans écraser l'existant. Le sélecteur est désactivé/gardé tant qu'une mission tourne.
+  - Le répertoire choisi est ensuite affiché dans le hero et dans la modale « Nouvelle mission » (bouton **Changer / Créer…** à côté du projet cible) ; la mission est lancée dedans.
 - **Vue** : titre de mission, pourcentage de progression, cycle `n / max`, compteurs (terminées, en cours, revue, à faire, bloquées, tentatives), 3 cartes d'agents (état, tâche en cours), kanban 5 colonnes (À faire / En cours / En revue / Terminées / Bloquées) avec badges de test, feed des messages, terminal du journal, log brut du runner.
-- **Bouton « ＋ Nouvelle mission »** : ouvre une modale avec la mission, l'option « Mode démo local » et « Repartir de zéro ». Le dashboard lance le runner en sous-processus et affiche sa progression.
+- **Bouton « ＋ Nouvelle mission »** : ouvre une modale avec la mission, le projet cible (modifiable), l'option « Mode démo local » et « Repartir de zéro ». Le dashboard lance le runner en sous-processus dans le répertoire choisi et affiche sa progression.
 - **Bouton « Arrêter »** : dépose `.equipe/STOP` et envoie `SIGINT` au processus géré ; le runner termine proprement (mission `ANNULEE`, messages de fin).
-- **API** : `GET /api/health`, `GET /api/state`, `GET /api/run/status`, `POST /api/run/start` (`{mission, fresh, demo}`), `POST /api/run/stop`.
-- **Sécurité** : le dashboard n'a pas d'authentification ; il écoute par défaut sur `127.0.0.1`. Ne l'expose pas sur le réseau public sans protection. Le runner reste utilisable sans dashboard.
+- **API** : `GET /api/health`, `GET /api/state`, `GET /api/projects/browse?path=…`, `POST /api/project/select` (`{path, create}`), `GET /api/run/status`, `POST /api/run/start` (`{mission, fresh, demo, project_dir?, create_project?}`), `POST /api/run/stop`.
+- **Sécurité** : le dashboard n'a pas d'authentification ; il écoute par défaut sur `127.0.0.1`. Ne l'expose pas sur le réseau public sans protection. Le sélecteur liste les répertoires mais ne lit aucun contenu de fichier. Le runner reste utilisable sans dashboard.
 
 ---
 
@@ -164,7 +174,7 @@ crewai_equipe/
 │   ├── store.py               # protocole .equipe/ (tâches, messages, journal, rapports…)
 │   ├── runner.py              # boucle coordinateur ↔ 2 codeurs, garde-fous, clôture
 │   ├── demo_brain.py          # cerveau démo déterministe (--demo)
-│   ├── dashboard.py           # FastAPI : page + API + lancement/arrêt
+│   ├── dashboard.py           # FastAPI : page + API + sélecteur de projet + lancement/arrêt
 │   └── web/index.html         # dashboard « Luna Command Center »
 └── tests/
     ├── test_protocol.py       # store, parsing, settings, garde-fous, démo E2E
@@ -220,9 +230,9 @@ cd crewai_equipe
 
 - `test_protocol.py` : aller-retour fiche de tâche, chemins autorisés, chevauchements, garde-fous de commandes, messages/journal, résolution de clé (`OPENAI_API_KEY`), parsing JSON, normalisation, **run démo complet 3 tranches**.
 - `test_crewai_e2e.py` : **vrai appel CrewAI + vrai préflight LangChain** contre un faux serveur compatible OpenAI local (sans réseau externe) — vérifie `gpt-6-luna` + sortie `hello luna` / `gpt-6-luna` et mission `TERMINEE`.
-- `test_dashboard.py` : page HTML, `/api/state`, `/api/run/status`, lancement d'une mission démo depuis l'API et attente de `TERMINEE`.
+- `test_dashboard.py` : page HTML, `/api/state`, `/api/run/status`, lancement d'une mission démo depuis l'API, **parcours de répertoires, création/sélection d'un nouveau projet et lancement d'une mission dans un autre répertoire créé à la volée**.
 
-Résultat attendu : `Ran 13 tests ... OK` (les warnings de dépréciation CrewAI sont normaux).
+Résultat attendu : `Ran 14 tests ... OK` (les warnings de dépréciation CrewAI sont normaux).
 
 ---
 
