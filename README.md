@@ -208,6 +208,8 @@ python3 /home/datatwix/devellopement/promptmanager/crewai_equipe/main.py dashboa
 
 ## 6 bis. Luna TUI — interface terminal (comme un OpenCode très basique)
 
+> **Documentation complète : [`TUI.md`](./TUI.md)** (écran, toutes les touches/commandes, workflows, architecture, limites, dépannage).
+
 ```bash
 .venv/bin/python main.py tui --project /chemin/du/projet          # vraie mission (gpt-6-luna)
 .venv/bin/python main.py tui --project /tmp/demo --demo           # démo sans LLM
@@ -237,6 +239,7 @@ crewai_equipe/
 ├── requirements.txt           # versions testées (CrewAI, LangChain, FastAPI…)
 ├── .env.example
 ├── README.md
+├── TUI.md                      # documentation complète de Luna TUI (terminal interactif)
 ├── equipe/
 │   ├── settings.py            # env, LLM_MODEL=gpt-6-luna, OPENAI_API_KEY/LLM_API_KEY, défauts
 │   ├── llm.py                 # LLM CrewAI + préflight LangChain ; sans clé OpenAI obligatoire
