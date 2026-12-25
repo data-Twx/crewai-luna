@@ -411,6 +411,41 @@ class LunaTUI(App):
             blocks = []
         return "\n\n".join(b.strip("\n") for b in blocks if b and b.strip())
 
+    def copy_to_clipboard(self, text: str) -> None:
+        """Copie OSC52 (Textual) + presse-papiers X11/Wayland fiable via un petit détenteur Tkinter."""
+        super().copy_to_clipboard(text)
+        if getattr(self, "is_headless", False):
+            return
+        if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+            return
+        pid_file = Path(tempfile.gettempdir()) / f"luna-clipboard-{os.getuid()}.pid"
+        try:
+            old_pid = int(pid_file.read_text(encoding="utf-8").strip())
+            os.kill(old_pid, signal.SIGTERM)
+        except Exception:
+            pass
+        holder = (
+            "import sys, time, tkinter as tk\n"
+            "text = sys.stdin.read()\n"
+            "root = tk.Tk(); root.withdraw()\n"
+            "root.clipboard_clear(); root.clipboard_append(text); root.update()\n"
+            "deadline = time.time() + 3600\n"
+            "while time.time() < deadline:\n"
+            "    root.update(); time.sleep(0.25)\n"
+        )
+        try:
+            proc = subprocess.Popen(
+                [sys.executable, "-c", holder],
+                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                start_new_session=True, close_fds=True,
+            )
+            if proc.stdin is not None:
+                proc.stdin.write(text.encode("utf-8"))
+                proc.stdin.close()
+            pid_file.write_text(str(proc.pid), encoding="utf-8")
+        except Exception:
+            pass
+
     def action_copy_tab(self) -> None:
         try:
             tab = str(self.query_one("#tabs", TabbedContent).active or "flow")
@@ -420,8 +455,14 @@ class LunaTUI(App):
         if not text:
             self.notify("Rien à copier dans cet onglet.", timeout=4)
             return
+        backup = Path(tempfile.gettempdir()) / f"luna-copie-{tab}.txt"
+        try:
+            backup.write_text(text, encoding="utf-8")
+        except OSError:
+            backup = None
         self.copy_to_clipboard(text)
-        self.notify_ok(f"Onglet {tab} copié ({len(text)} caractères) — colle avec Ctrl+V / clic droit")
+        extra = f" · sauvegarde : {backup}" if backup else ""
+        self.notify_ok(f"Onglet {tab} copié ({len(text)} caractères){extra}")
 
     def action_copy_selection(self) -> None:
         try:
