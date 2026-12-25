@@ -10,21 +10,27 @@ Interface en terminal (Textual) pour piloter l'équipe CrewAI **sans serveur web
 
 ```bash
 cd /home/datatwix/devellopement/promptmanager/crewai_equipe
-bash install.sh                 # installe textual==8.2.8 et le reste (une fois)
-# ou si le venv existe déjà :
-.venv/bin/python -m pip install -r requirements.txt
+bash install.sh                 # installe textual==8.2.8 + la commande globale `crewai` (~/.local/bin/crewai)
 
-# Lancer :
+# Depuis n'importe quel dossier projet :
+cd /chemin/du/projet && crewai               # lance Luna TUI dans le projet (dossier courant)
+crewai --demo                                # démo locale sans LLM
+crewai dashboard --project /chemin/projet    # raccourci : route dashboard/run/demo/init/check-llm vers main.py
+crewai --help                                # aide de la TUI
+
+# Sans la commande globale :
 .venv/bin/python main.py tui --project /chemin/du/projet
 .venv/bin/python main.py tui --project /tmp/demo --demo     # démo locale sans LLM
 .venv/bin/python main.py tui                                # projet = dossier courant
 ```
 
-- `--project` : répertoire de travail (créé et initialisé avec `.equipe/` s'il n'existe pas).
+- `crewai` est un lien vers `/home/datatwix/devellopement/promptmanager/crewai_equipe/crewai` ; s'il n'est pas trouvé, vérifie que `~/.local/bin` est dans `PATH` (sinon relance `bash install.sh`, il l'indique).
+- `--project` : répertoire de travail (créé et initialisé avec `.equipe/` s'il n'existe pas). Sans argument, `crewai` utilise le **dossier courant**.
 - `--demo` : missions jouées par le cerveau déterministe (aucun appel LLM, idéal pour tester l'interface).
 - Options communes aussi acceptées : `--model`, `--base-url`, `--provider` (sinon lus dans `.env`).
 - Lancement possible depuis n'importe quel dossier (les chemins sont résolus depuis le dossier de l'outil).
 - Pour la vraie mission : `gpt-6-luna` via `LLM_BASE_URL` ou `OPENAI_API_KEY` (voir `README.md`).
+- GitHub (optionnel) : `GITHUB_TOKEN`/`GH_TOKEN` avec scope `repo` dans `.env` ou `gh auth token` (voir § 5 et `README.md`).
 
 ---
 
@@ -120,6 +126,28 @@ Le TUI sonde `.equipe/` toutes les **0,6 s** ; inutile de rafraîchir à la main
 | `/nano <chemin>` | Ouvrir le fichier dans `nano --view` (lecture seule) dans le projet ; suspend le TUI jusqu'à `Ctrl+X`. |
 | `/cat <chemin>` | Afficher le début du fichier (4 000 octets) dans l'onglet Chat. |
 | `/shell` | Shell interactif dans le projet (comme `Ctrl+S`) ; refusé si une mission tourne. |
+
+### Bouton GitHub de création de projet (à droite de la saisie)
+| État du bouton | Effet |
+| --- | --- |
+| `💻 Local seul` (défaut) | `/project` ou `/new` crée/sélectionne uniquement le répertoire local. |
+| `🌐 GitHub (privé)` (un clic bascule) | Le prochain `/project` ou `/new` crée aussi un dépôt **GitHub privé** (nom = slug du dossier), fait un commit initial (vide autorisé) et pousse la branche courante (`origin` en HTTPS, jeton jamais stocké). Le bouton revient ensuite à `Local seul`. |
+
+- Jeton requis : `GITHUB_TOKEN` ou `GH_TOKEN` (scope `repo`) dans `.env`/l'environnement, ou `gh auth token` si `gh` est authentifié. En cas d'échec GitHub (jeton absent, nom déjà pris, push refusé), **le projet local reste créé et actif** et l'erreur est notifiée/journalisée (`github-erreur`).
+- Création **publique** non proposée par le bouton TUI (privé par défaut) : utilise le dashboard (choix Privé/Public) ou `POST /api/project/select` avec `github_private: false`.
+- Un remote `origin` existant bloque la création GitHub (pas d'écrasement).
+
+### MCP (`opencode.json` du projet)
+| Commande | Effet |
+| --- | --- |
+| `/mcp` | Lister les serveurs MCP du projet (`opencode.json`) avec type, état et commande/URL. |
+| `/mcp add <nom> local <commande…>` | Ajouter/remplacer un serveur local (commande découpée avec `shlex`, ex. `/mcp add demo local /usr/bin/python3 /tmp/serveur.py --arg`). |
+| `/mcp add <nom> remote <url>` | Ajouter/remplacer un serveur distant `http(s)://…`. |
+| `/mcp add memoire-partagee` | Ajouter le modèle local de la mémoire partagée (`memoire_mcp`, si présent à côté). |
+| `/mcp add agentswired` | Ajouter le modèle distant AgentsWired (`http://127.0.0.1:10240/mcp`). |
+| `/mcp remove <nom>` | Retirer un serveur MCP. |
+
+Le fichier `opencode.json` du projet est mis à jour en préservant les autres clés ; aucune donnée secrète (en-têtes/env) n'y est ajoutée par ces commandes. La TUI ne consomme pas ces MCP elle-même (ils sont destinés à OpenCode et aux autres clients MCP du projet).
 
 ### Git (refusé pendant une mission, sauf `/git` pour consulter)
 | Commande | Effet |
@@ -219,6 +247,10 @@ LunaTUI (Textual, processus principal)
 - **Log du runner TUI** : fichier temporaire `/tmp/luna-tui-<slug>-<pid>.log` (affiché en cas de code de sortie non nul), non archivé dans le projet.
 - Le **MOTD** de la mémoire partagée (si activée) s'affiche dans les prompts des agents, pas dans l'interface.
 
+- **Pas de `git push` automatique** : la création GitHub pousse seulement le commit initial ; les commits de tranches restent locaux jusqu'à `/git push`.
+- **MCP** : gestion limitée au fichier `opencode.json` du projet (local `command` / remote `url`, sans en-têtes ni variables d'environnement) ; la TUI et le runner CrewAI n'appellent pas ces serveurs MCP (seule la mémoire partagée intégrée est utilisée par le runner).
+- **GitHub** : nécessite un jeton (`GITHUB_TOKEN`/`GH_TOKEN`) ou `gh` authentifié ; échec ⇒ projet local conservé ; dépôt public uniquement via dashboard/API (`github_private: false`).
+
 ---
 
 ## 10. Dépannage
@@ -244,7 +276,8 @@ cd /home/datatwix/devellopement/promptmanager/crewai_equipe
 .venv/bin/python -m unittest discover -s tests      # suite complète : 32 tests
 ```
 
-`tests/test_tui.py` vérifie sans terminal réel (Textual `run_test`) : composition des onglets/en-tête, `/mode`, `/help`, `/chat`, `/project` (création du répertoire + `.equipe`), lancement d'une mission démo par simple saisie jusqu'à `TERMINEE`, `/git init` + `/git commit` + `/git diff`, `/approve` et `/reject`.
+`tests/test_tui.py` vérifie sans terminal réel (Textual `run_test`) : composition des onglets/en-tête, `/mode`, `/help`, `/chat`, `/project` (création du répertoire + `.equipe`), lancement d'une mission démo par simple saisie jusqu'à `TERMINEE`, `/git init` + `/git commit` + `/git diff`, `/approve` et `/reject`, bouton GitHub + création de projet (mock), commandes `/mcp` (ajout/retrait/modèle).
+La suite complète (`discover -s tests`) compte **48 tests** (dont `test_github_tools.py`, `test_mcp_tools.py`, `test_launcher.py` pour la commande `crewai`).
 
 ---
 

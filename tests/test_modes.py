@@ -9,6 +9,8 @@ import time
 import unittest
 from pathlib import Path
 
+from unittest import mock
+
 from equipe import git_tools
 from equipe.dashboard import create_app
 from equipe.prompts import coordinator_description
@@ -259,6 +261,73 @@ class DashboardModesApiTests(unittest.TestCase):
                 tstate = next(t for t in st["tasks"] if t["id"] == "T-0001")
                 self.assertEqual(tstate["approbation"]["decision"], "acceptee")
                 self.assertEqual(tstate["approbation"]["commentaire"], "OK humain")
+
+    def test_mcp_api_and_github_project_creation(self):
+        from fastapi.testclient import TestClient
+
+        with tempfile.TemporaryDirectory() as base, tempfile.TemporaryDirectory() as other:
+            settings = Settings(project_dir=base, dry_run=True, memory_enabled=False, git_enabled=False)
+            app = create_app(settings)
+            with TestClient(app) as client:
+                # Statut GitHub (sans réseau)
+                r = client.get("/api/github/status", params={"probe": "false"})
+                self.assertEqual(r.status_code, 200)
+                self.assertIn("configured", r.json())
+                # MCP : liste initiale vide + modèles disponibles
+                r = client.get("/api/mcp")
+                self.assertTrue(r.json()["ok"], r.text)
+                self.assertEqual(r.json()["servers"], [])
+                self.assertIn("agentswired", [d["name"] for d in r.json()["defaults"]])
+                # Ajout remote + local
+                r = client.post("/api/mcp", json={"name": "demo", "type": "remote", "url": "http://127.0.0.1:10240/mcp"})
+                self.assertTrue(r.json()["ok"], r.text)
+                r = client.post("/api/mcp", json={"name": "outil", "type": "local", "command": "/usr/bin/python3 /tmp/serveur.py --mode test"})
+                self.assertTrue(r.json()["ok"], r.text)
+                cfg = json.loads((Path(base) / "opencode.json").read_text(encoding="utf-8"))
+                self.assertIn("demo", cfg["mcp"])
+                self.assertEqual(cfg["mcp"]["outil"]["command"], ["/usr/bin/python3", "/tmp/serveur.py", "--mode", "test"])
+                # Modèle prêt + erreurs
+                r = client.post("/api/mcp", json={"default": "agentswired"})
+                self.assertTrue(r.json()["ok"], r.text)
+                self.assertEqual(client.post("/api/mcp", json={"name": "x", "type": "remote", "url": "pas-une-url"}).status_code, 400)
+                self.assertEqual(client.post("/api/mcp", json={"default": "inconnu"}).status_code, 400)
+                # Suppression
+                r = client.delete("/api/mcp/demo")
+                self.assertTrue(r.json()["ok"], r.text)
+                self.assertNotIn("demo", [s["name"] for s in client.get("/api/mcp").json()["servers"]])
+                # Création d'un nouveau projet + GitHub (mock API/push)
+                new_proj = Path(base) / "projet-github"
+                github_ok = {"ok": True, "url": "https://github.com/data-Twx/projet-github", "private": True,
+                             "full_name": "data-Twx/projet-github", "branch": "main", "pushed": True}
+                with mock.patch("equipe.dashboard.github_tools.create_and_push", return_value=github_ok) as mk:
+                    r = client.post("/api/project/select", json={"path": str(new_proj), "create": True,
+                                                                 "github": True, "github_private": True})
+                    self.assertEqual(r.status_code, 200, r.text)
+                    data = r.json()
+                    self.assertTrue(data["created"])
+                    self.assertEqual(data["github"]["url"], "https://github.com/data-Twx/projet-github")
+                    mk.assert_called_once()
+                    call_args, call_kwargs = mk.call_args
+                    self.assertEqual(Path(call_args[0]), new_proj.resolve())
+                    self.assertTrue(call_kwargs.get("private"))
+                self.assertEqual(Path(client.get("/api/state").json()["project_dir"]), new_proj.resolve())
+                # Un dossier existant sélectionné sans création n'appelle jamais GitHub
+                existing = Path(other) / "existant"
+                existing.mkdir()
+                with mock.patch("equipe.dashboard.github_tools.create_and_push") as mk2:
+                    r = client.post("/api/project/select", json={"path": str(existing), "create": False, "github": True})
+                    self.assertEqual(r.status_code, 200, r.text)
+                    self.assertNotIn("github", r.json())
+                    mk2.assert_not_called()
+                # Échec GitHub : le projet local reste créé et sélectionné
+                fail_proj = Path(base) / "projet-echec"
+                with mock.patch("equipe.dashboard.github_tools.create_and_push",
+                                return_value={"ok": False, "error": "jeton manquant"}):
+                    r = client.post("/api/project/select", json={"path": str(fail_proj), "create": True, "github": True})
+                    self.assertEqual(r.status_code, 200, r.text)
+                    self.assertTrue(r.json()["selected"])
+                    self.assertFalse(r.json()["github"]["ok"])
+                    self.assertTrue(fail_proj.is_dir())
 
 
 if __name__ == "__main__":

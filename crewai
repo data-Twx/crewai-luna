@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Commande `crewai` — lance Luna TUI dans le répertoire courant (le projet à créer/piloter).
+# Usage : crewai [options TUI] | crewai dashboard|run|demo|init|check-llm ...
+set -euo pipefail
+
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+ROOT="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+PY="$ROOT/.venv/bin/python"
+
+if [ ! -x "$PY" ]; then
+  echo "Erreur : environnement Python absent ($ROOT/.venv)." >&2
+  echo "Lance une fois : bash \"$ROOT/install.sh\"" >&2
+  exit 1
+fi
+
+if [ "$#" -gt 0 ]; then
+  case "$1" in
+    dashboard|run|demo|init|check-llm|tui|ui)
+      exec "$PY" "$ROOT/main.py" "$@"
+      ;;
+  esac
+fi
+exec "$PY" "$ROOT/main.py" tui "$@"

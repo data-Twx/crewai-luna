@@ -10,6 +10,9 @@ Version **Python / CrewAI** de l'équipe de trois agents (1 coordinateur + 2 cod
 - Les **deux codeurs CrewAI** tournent **en parallèle** (threads) sur des tranches disjointes ; le runner applique leurs fichiers uniquement dans les `fichiers_autorises`, exécute commandes et tests dans la racine du projet avec timeout et garde-fous, puis rend la main au coordinateur.
 - Tout l'état vit dans **`.equipe/`** dans le projet cible (`MISSION.md`, `ETAT.md`, `taches/`, `recu/`, `messages/`, `JOURNAL.md`, `RAPPORT_FINAL.md`, `BACKLOG.md`, etc.).
 - Un **dashboard FastAPI** (thème sombre « Luna ») affiche en direct : mission, progression, cartes des 3 agents, kanban des tranches, messages, journal, log du runner, et permet de **lancer / arrêter une mission**. Il se lance **depuis n'importe où** et propose un **sélecteur de répertoire** : parcourir le disque, choisir un dossier existant ou **créer un nouveau répertoire** (simple ou imbriqué) où vivra le projet ; la mission démarre ensuite dans ce dossier.
+- **Création de projet : local ou GitHub** : lors de la création d'un nouveau répertoire, une case « 🌐 Créer aussi sur GitHub » (dashboard, choix Privé/Public) ou le bouton `💻 Local seul` ↔ `🌐 GitHub (privé)` (TUI) crée aussi le dépôt GitHub, pousse le commit initial et configure `origin`. Jeton via `GITHUB_TOKEN`/`GH_TOKEN` ou `gh auth token` ; jamais stocké dans le projet.
+- **Serveurs MCP du projet** : bouton `🧩 MCP` (dashboard) ou commandes `/mcp` (TUI) pour lister/ajouter/retirer des serveurs dans `opencode.json` (local `command` ou remote `url`), avec boutons prêts à l'emploi `memoire-partagee` et `agentswired`.
+- **Commande `crewai`** : `bash install.sh` installe `~/.local/bin/crewai` → depuis n'importe quel dossier projet, `crewai` lance directement Luna TUI.
 - **Git vivant & interactif** : dépôt initialisable depuis le dashboard, **branche `mission/<nom>-<horodatage>` créée automatiquement au lancement**, **commit automatique par tranche acceptée**, panneau Git complet (état, modifications, diff coloré, commits cliquables, branches, merge, revert sans réécriture, push avec confirmation). Désactivable par `TEAM_GIT_ENABLED=false`.
 - **Pause & chat coordinateur** : bouton **⏸ Pause / ▶ Reprendre** (pause coopérative entre deux étapes, sans tuer le process) et fil **« Coordinateur — chat humain »** ; les consignes sont injectées en priorité dans le prompt du coordinateur au prochain cycle, qui répond dans le chat.
 - **Terminal intégré dans une seconde fenêtre** : bouton **🖥 Terminal ↗** → `/shell` (nouvelle fenêtre navigateur, xterm.js + PTY bash dans le dossier du projet, raccourcis `pwd`, `ls`, `git status`, `git log`, …), sans surcharger le dashboard.
@@ -211,22 +214,47 @@ python3 /home/datatwix/devellopement/promptmanager/crewai_equipe/main.py dashboa
 > **Documentation complète : [`TUI.md`](./TUI.md)** (écran, toutes les touches/commandes, workflows, architecture, limites, dépannage).
 
 ```bash
-.venv/bin/python main.py tui --project /chemin/du/projet          # vraie mission (gpt-6-luna)
-.venv/bin/python main.py tui --project /tmp/demo --demo           # démo sans LLM
-.venv/bin/python main.py tui                                     # projet = dossier courant
+# Commande globale installée par install.sh (~/.local/bin/crewai) :
+cd /mon/projet && crewai                                      # Luna TUI dans le dossier courant
+crewai --demo                                                 # démo sans LLM
+crewai dashboard --project /mon/projet                        # (ou run, demo, init, check-llm)
+
+# Sans la commande globale :
+.venv/bin/python main.py tui --project /chemin/du/projet      # vraie mission (gpt-6-luna)
+.venv/bin/python main.py tui --project /tmp/demo --demo       # démo sans LLM
+.venv/bin/python main.py tui                                 # projet = dossier courant
 ```
 > `textual==8.2.8` est dans `requirements.txt` : relance `bash install.sh` (ou `.venv/bin/pip install -r requirements.txt`) si besoin.
 
 - **Principe** : au repos, tape une **mission** puis Entrée → elle démarre dans le projet (fresh) ; pendant une mission, tape simplement un **message** puis Entrée → il part au coordinateur (chat humain, traité au prochain cycle). Le runner tourne en sous-processus, le TUI observe `.equipe/` en temps réel (rafraîchissement 0,6 s).
 - **Onglets** : `F1` Flux (agents + tâches + tests + validation humaine), `F2` Journal, `F3` Chat coordinateur, `F4` Fichiers (Entrée = `nano --view` lecture seule), `F5` Git (état, branches, commits, diff).
 - **Touches** : `Ctrl+P` Pause/Reprendre (pause coopérative), `Ctrl+S` shell bash interactif dans le projet (suspend le TUI, `exit` pour revenir), `Ctrl+R` rafraîchir, `Ctrl+Q` quitter (arrête proprement la mission gérée).
+- **Bouton GitHub** : en bas à droite de la saisie, `💻 Local seul` ↔ `🌐 GitHub (privé)` ; activé, le prochain `/project` ou `/new` crée aussi le dépôt GitHub privé et pousse le commit initial.
 - **Commandes** (`/help` en jeu) :
   - Mission/chat : `/run <mission>`, `/continue`, `/chat <texte>`, `/pause`, `/resume`, `/stop`, `/mode [cockpit|atelier|amiral]`, `/approve <T-XXXX> [commentaire]`, `/reject <T-XXXX> [commentaire]`.
   - Projet/fichiers : `/project <chemin>` (ou `/new`), `/files`, `/nano <chemin>` (`nano --view`), `/cat <chemin>`, `/shell`.
+  - MCP : `/mcp`, `/mcp add <nom> local <commande…>`, `/mcp add <nom> remote <url>`, `/mcp add memoire-partagee`, `/mcp add agentswired`, `/mcp remove <nom>`.
   - Git : `/git` (onglet), `/git init`, `/git commit <msg>`, `/git diff [sha]`, `/git branch <nom>`, `/git checkout <branche>`, `/git merge <branche>`, `/git revert`, `/git push` (tape explicite = confirmation). Les opérations Git manuelles sont bloquées pendant une mission.
   - Divers : `/status`, `/help`, `/quit`.
 - **Modes** : le mode actif est lu/écrit dans `.equipe/MODE` et transmis au runner (`TEAM_MODE`) ; `cockpit` = Git manuel, `atelier` = Git auto, `amiral` = Git auto + validation humaine. En mode amiral, les tâches en attente sont signalées `⏳ validation humaine (mode amiral)` dans Flux et se valident directement dans le TUI avec `/approve T-XXXX [commentaire]` ou `/reject T-XXXX [commentaire]` (même mécanisme que le dashboard).
 - **Limites** : `nano` est en lecture seule ; shell/nano nécessitent un terminal interactif (suspend le TUI puis le restaure) ; pas d'édition intégrée des fichiers.
+
+---
+
+## 6 ter. Création de projet : local ou GitHub
+
+- **Dashboard** : dans « Répertoire du projet », coche **🌐 Créer aussi sur GitHub**, choisis **Privé** (défaut) ou **Public**, puis utilise **＋ Créer ce dossier** ou **Créer le chemin saisi**. Le répertoire local est toujours créé ; si GitHub réussit, un dépôt est créé (`api.github.com/user/repos`), `origin` est ajouté (`https://github.com/<owner>/<repo>.git`, sans jeton) et un commit initial est poussé (message vide autorisé si le projet n'a encore aucun fichier suivi). Le hint indique si un jeton GitHub est détecté.
+- **TUI** : clique le bouton à droite de la saisie pour passer de `💻 Local seul` à `🌐 GitHub (privé)`, puis `/project <chemin>` ou `/new <chemin>`. Après la tentative, le bouton revient à `Local seul`.
+- **Jeton** : `GITHUB_TOKEN` (ou `GH_TOKEN`) dans `.env`/l'environnement, scope `repo` (ou fine-grained « Administration: repository creation » + contents write), ou `gh auth token` si `gh` est installé et authentifié. Le jeton n'est jamais journalisé, ni écrit dans `.git/config`, ni conservé dans le projet (push HTTPS via `GIT_ASKPASS` éphémère).
+- **Nom du dépôt** : slug du nom du dossier (accents retirés, minuscules) ; personnalisable via l'API (`github_repo`).
+- **Échecs** : si GitHub échoue (pas de jeton, nom déjà pris, push refusé…), le projet local reste créé/sélectionné et l'erreur est affichée (journal `github-erreur`) ; le dépôt distant peut exister sans push si seul le push a échoué.
+- **Déjà un remote `origin`** : la création GitHub est refusée (pas d'écrasement) ; utilise le panneau Git / `/git push`.
+
+## 6 quater. Serveurs MCP du projet
+
+- **Dashboard** : bouton **🧩 MCP** (barre du haut) → modale listant les serveurs de `opencode.json`, suppression, ajout local (`command` parsée avec `shlex`, ex. `/chemin/python /chemin/serveur.py --arg`) ou remote (`url` http/https), plus boutons rapides **＋ memoire-partagee** (mémoire partagée locale si `memoire_mcp` est présent à côté) et **＋ agentswired** (`http://127.0.0.1:10240/mcp`).
+- **TUI** : `/mcp` (liste), `/mcp add <nom> local <commande…>`, `/mcp add <nom> remote <url>`, `/mcp add memoire-partagee`, `/mcp add agentswired`, `/mcp remove <nom>`.
+- **Stockage** : fichier `opencode.json` à la racine du projet (format OpenCode `mcp` : `{"type":"local","command":[...],"enabled":true}` ou `{"type":"remote","url":"...","enabled":true}`), les autres clés existantes sont conservées. Aucun secret n'est géré ici (pas d'en-têtes/env) ; ne mets pas de jeton dans ce fichier. Le runner CrewAI n'utilise pas ces serveurs (seule la mémoire partagée intégrée est appelée) ; ils sont là pour OpenCode et les autres clients MCP du projet.
 
 ---
 
@@ -235,8 +263,9 @@ python3 /home/datatwix/devellopement/promptmanager/crewai_equipe/main.py dashboa
 ```
 crewai_equipe/
 ├── main.py                    # CLI : run, demo, dashboard, init, check-llm
-├── install.sh                 # création venv + installation
-├── requirements.txt           # versions testées (CrewAI, LangChain, FastAPI…)
+├── crewai                     # lanceur global (~/.local/bin/crewai) → Luna TUI dans le dossier courant
+├── install.sh                 # venv + dépendances + lien ~/.local/bin/crewai
+├── requirements.txt           # versions testées (CrewAI, LangChain, FastAPI, Textual…)
 ├── .env.example
 ├── README.md
 ├── TUI.md                      # documentation complète de Luna TUI (terminal interactif)
@@ -251,6 +280,8 @@ crewai_equipe/
 │   ├── demo_brain.py          # cerveau démo déterministe (--demo)
 │   ├── dashboard.py           # FastAPI : page + API + sélecteur de projet + nano lecture seule (PTY/WS)
 │   ├── tui.py                 # Luna TUI (Textual) : mission/chat, pause, Git, fichiers/nano, shell, onglets F1–F5
+│   ├── github_tools.py        # création dépôt GitHub (API REST) + commit initial + push HTTPS éphémère
+│   ├── mcp_tools.py           # gestion des serveurs MCP du projet dans opencode.json (list/add/remove/defaults)
 │   ├── memory_store.py        # mémoire partagée compressée (SQLite + raw/zlib/lzma), même base que memoire_mcp
 │   ├── git_tools.py           # opérations Git sûres (init, status, commit, branches, merge, revert, push, diff)
 │   ├── web/index.html         # dashboard « Luna Command Center »
@@ -263,7 +294,10 @@ crewai_equipe/
     ├── test_memory_integration.py # bilan mission auto, notes coordinateur, secrets refusés, désactivation
     ├── test_git_tools.py      # init, commit, diff, branches, merge, revert, push vers remote bare
     ├── test_modes.py          # Git auto du runner, chat/reponse/consignes, pause/reprise, API Git/chat/shell
-    ├── test_tui.py            # Luna TUI headless (Textual run_test) : commandes, chat, projet, mission démo, Git
+    ├── test_tui.py            # Luna TUI headless (Textual run_test) : commandes, chat, projet, mission démo, Git, GitHub, MCP
+    ├── test_github_tools.py   # API GitHub mockée, jeton, commit initial (vide/non vide), push simulé, échecs partiels
+    ├── test_mcp_tools.py      # opencode.json : ajout/remplacement/retrait local & remote, modèles, validations, préservation
+    ├── test_launcher.py       # commande `crewai` : routage TUI + sous-commandes
     └── fake_llm_server.py     # faux serveur compatible OpenAI pour les tests
 ```
 
@@ -319,9 +353,12 @@ cd crewai_equipe
 - `test_git_tools.py` : initialisation, identité/exclusions, commits, diff, branches, fusion, revert, push vers un remote bare, branche de mission et commits ciblés par tranche.
 - `test_modes.py` : Git automatique du runner (branche + commits par tranche), chat humain → prompt coordinateur → réponse, pause/reprise réelle pendant une mission, endpoints `/api/git*`, `/api/chat`, `/api/run/pause`, page `/shell`, **mode cockpit** (Git manuel sans commits auto), **mode amiral** (validation humaine obligatoire des 3 tâches), API `/api/mode` et `/api/tasks/{id}/approval`.
 
-- `test_tui.py` : application Luna TUI testée sans terminal réel (`run_test` Textual) — onglets/composants, `/mode`, `/help`, `/chat`, `/project` (création), lancement d'une mission démo par simple saisie et attente `TERMINEE`, `/git init` + `/git commit` + `/git diff`, `/approve` et `/reject` (validation humaine).
+- `test_tui.py` : application Luna TUI testée sans terminal réel (`run_test` Textual) — onglets/composants, `/mode`, `/help`, `/chat`, `/project` (création), lancement d'une mission démo par simple saisie et attente `TERMINEE`, `/git init` + `/git commit` + `/git diff`, `/approve` et `/reject` (validation humaine), bouton GitHub + création de projet, commandes `/mcp`.
+- `test_github_tools.py` : noms de dépôt, résolution du jeton, payload API, création + commit initial + remote + push simulé, projet vide (`--allow-empty`), absence de jeton, push en échec (dépôt distant partiel), remote `origin` déjà présent refusé.
+- `test_mcp_tools.py` : `opencode.json` — ajout local/remote, remplacement, suppression, modèles `memoire-partagee`/`agentswired`, validations et préservation des autres clés.
+- `test_launcher.py` : la commande `crewai` lance l'aide TUI et route `dashboard`/`run`/etc. vers `main.py`.
 
-Résultat attendu : `Ran 32 tests ... OK` (les warnings de dépréciation CrewAI sont normaux).
+Résultat attendu : `Ran 48 tests ... OK` (les warnings de dépréciation CrewAI sont normaux).
 
 ---
 

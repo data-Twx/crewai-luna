@@ -179,7 +179,24 @@
   .dirbadge.muted{color:var(--dim);border-color:var(--line);background:rgba(140,160,255,.06)}
   .proj-line{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;border:1px solid var(--line);background:rgba(9,13,27,.55);border-radius:10px;padding:8px 10px;margin:0 0 12px;font-family:var(--mono);font-size:11px;color:var(--muted)}
   .proj-line b{color:var(--cyan);font-weight:500;overflow-wrap:anywhere}
-  #projectModal{z-index:85} #nanoModal{z-index:88}
+  #projectModal{z-index:85} #nanoModal{z-index:88} #mcpModal{z-index:87}
+  .github-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;background:rgba(9,13,27,.55);padding:8px 10px;margin-top:10px;font-size:12px;color:var(--muted)}
+  .github-row label{display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--text)}
+  .github-row select{background:rgba(5,8,17,.85);color:var(--mint);border:1px solid rgba(98,240,197,.35);border-radius:7px;padding:4px 8px;font-family:var(--mono);font-size:10.5px;outline:none}
+  .github-hint{font-family:var(--mono);font-size:10px;color:var(--dim);flex:1;min-width:180px;overflow-wrap:anywhere}
+  .github-hint.err{color:var(--amber)}
+  .mcp-list{display:flex;flex-direction:column;gap:6px;max-height:190px;overflow:auto;margin:8px 0 12px;padding:2px}
+  .mcp-item{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid var(--line);border-radius:9px;background:rgba(10,15,30,.55);padding:7px 9px;font-family:var(--mono);font-size:11px}
+  .mcp-item .mname{color:var(--text);font-weight:600}
+  .mcp-item .mcmd{color:var(--muted);flex:1;overflow-wrap:anywhere;min-width:140px}
+  .mcp-item .mtag{color:var(--mint);border:1px solid rgba(98,240,197,.3);border-radius:5px;padding:1px 5px;font-size:9px}
+  .mcp-item .mtag.remote{color:var(--violet);border-color:rgba(154,140,255,.32)}
+  .mcp-form{display:grid;grid-template-columns:1fr 130px;gap:8px;margin-top:8px}
+  .mcp-form input,.mcp-form select{background:rgba(5,8,17,.85);border:1px solid var(--line-bright);border-radius:9px;color:var(--text);padding:8px 9px;font-family:var(--mono);font-size:11px;outline:none;min-width:0}
+  .mcp-form input:focus,.mcp-form select:focus{border-color:var(--mint);box-shadow:0 0 0 3px rgba(98,240,197,.1)}
+  .mcp-form .wide{grid-column:1/-1}
+  .mcp-quick{display:flex;gap:7px;flex-wrap:wrap;margin-top:9px}
+  .mcp-hint{font-family:var(--mono);font-size:10px;color:var(--dim);margin-top:8px;line-height:1.5}
   .files-panel{padding:16px 18px}
   .file-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   .file-actions input{background:rgba(5,8,17,.85);border:1px solid var(--line-bright);border-radius:9px;color:var(--text);padding:7px 10px;font-family:var(--mono);font-size:11.5px;outline:none;min-width:220px}
@@ -264,6 +281,7 @@
   <button class="btn primary" id="newMissionBtn">＋ Nouvelle mission</button>
   <button class="btn" id="pauseBtn" disabled>⏸ Pause</button>
   <button class="btn" id="shellBtn" title="Ouvrir le terminal du projet dans une seconde fenêtre">🖥 Terminal ↗</button>
+  <button class="btn" id="mcpBtn" title="Ajouter ou retirer des serveurs MCP dans opencode.json du projet">🧩 MCP</button>
   <button class="btn danger" id="stopBtn" disabled>■ Arrêter</button>
 </header>
 
@@ -376,6 +394,30 @@
 <div class="offline" id="offlineNote">Dashboard déconnecté du serveur — nouvel essai…</div>
 <div class="toast" id="toast"></div>
 
+<div class="modal" id="mcpModal" role="dialog" aria-modal="true" aria-labelledby="mcpModalTitle">
+  <div class="modal-card wide">
+    <h2 id="mcpModalTitle">Serveurs MCP du projet</h2>
+    <p>Ajoute ou retire des serveurs MCP dans le fichier <code>opencode.json</code> du projet (lu par OpenCode ; le runner CrewAI n'utilise que la mémoire partagée). Les autres clés du fichier sont conservées.</p>
+    <div class="mcp-list" id="mcpList"><div class="empty">chargement…</div></div>
+    <div class="mcp-form">
+      <input id="mcpName" placeholder="Nom du serveur (ex. mon-serveur)" autocomplete="off" spellcheck="false">
+      <select id="mcpType" title="Type de serveur MCP">
+        <option value="local">local (commande)</option>
+        <option value="remote">remote (URL)</option>
+      </select>
+      <input id="mcpTarget" class="wide" placeholder="Commande locale : /chemin/python /chemin/serveur.py --arg" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="mcp-quick">
+      <button class="btn primary" id="mcpAddBtn" type="button">＋ Ajouter MCP</button>
+      <span id="mcpDefaults" style="display:flex;gap:7px;flex-wrap:wrap"></span>
+    </div>
+    <div class="mcp-hint" id="mcpHint">Les entrées sont de la forme <code>{"type":"local","command":[…],"enabled":true}</code> ou <code>{"type":"remote","url":"…","enabled":true}</code>. N'écris pas de jeton ici.</div>
+    <div class="modal-actions" style="margin-top:12px;justify-content:flex-end">
+      <button class="btn" id="mcpCloseBtn" type="button">Fermer</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal" id="projectModal" role="dialog" aria-modal="true" aria-labelledby="projectModalTitle">
   <div class="modal-card wide">
     <h2 id="projectModalTitle">Répertoire du projet</h2>
@@ -393,6 +435,14 @@
     <div class="pathbar" style="margin-top:10px;margin-bottom:0">
       <input id="newFolderInput" placeholder="Nom du nouveau dossier ici (ex. mon-projet)" autocomplete="off" spellcheck="false">
       <button class="btn" id="newFolderBtn" type="button">＋ Créer ce dossier</button>
+    </div>
+    <div class="github-row">
+      <label><input type="checkbox" id="githubCreateCheck"> 🌐 Créer aussi sur GitHub</label>
+      <select id="githubVisibility" title="Visibilité du dépôt GitHub">
+        <option value="private">Privé</option>
+        <option value="public">Public</option>
+      </select>
+      <span class="github-hint" id="githubHint">—</span>
     </div>
     <div class="modal-actions" style="margin-top:14px;justify-content:space-between">
       <button class="btn" id="createPathBtn" type="button" title="Crée tout le chemin saisi s'il n'existe pas, puis le sélectionne">Créer le chemin saisi</button>
@@ -451,6 +501,7 @@
   let lastState = null, lastRunStatus = null, modalOpen = false, pollTimer = null, launching = false, projectModalOpen = false, currentBrowse = null;
   let lastFiles = [], nanoOpen = false, nanoWs = null, nanoTerm = null, nanoFit = null, nanoResizeObs = null, nanoPath = '';
   let lastGit = null, gitDiffOpen = false, lastMergeKey = '';
+  let mcpModalOpen = false, mcpData = null;
 
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fmtTime = (utc) => { try { const d = new Date(utc); if (isNaN(d)) return '—'; return d.toLocaleTimeString('fr-FR', {hour12:false}); } catch(e){ return '—'; } };
@@ -862,6 +913,87 @@
     finally { launching = false; $('launchMissionBtn').disabled = false; }
   }
 
+  // ------------------------------------------------------------------ MCP (opencode.json)
+  async function loadMcp() {
+    try {
+      const r = await fetch('/api/mcp', {cache:'no-store'});
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.detail || 'Lecture MCP impossible');
+      mcpData = d;
+      renderMcp();
+    } catch(e) { toast(String(e.message || e), true); }
+  }
+
+  function renderMcp() {
+    const list = $('mcpList');
+    const servers = mcpData?.servers || [];
+    if (!servers.length) {
+      list.innerHTML = '<div class="empty">Aucun serveur MCP dans opencode.json — ajoute-en un ci-dessous ou utilise un bouton rapide.</div>';
+    } else {
+      list.innerHTML = servers.map(s => {
+        const target = s.type === 'remote' ? (s.url || '—') : ((s.command || []).join(' ') || '—');
+        return `<div class="mcp-item">
+          <span class="mname">${esc(s.name)}</span>
+          <span class="mtag ${s.type === 'remote' ? 'remote' : ''}">${esc(s.type)}${s.enabled ? '' : ' · off'}</span>
+          <span class="mcmd" title="${esc(target)}">${esc(target)}</span>
+          <button class="mini-btn" type="button" data-mcp-remove="${esc(s.name)}">Retirer</button>
+        </div>`;
+      }).join('');
+    }
+    const defaults = mcpData?.defaults || [];
+    $('mcpDefaults').innerHTML = defaults.map(d => `<button class="btn" type="button" data-mcp-default="${esc(d.name)}" title="${esc(d.description || '')}">＋ ${esc(d.name)}</button>`).join('');
+    $('mcpHint').innerHTML = `Fichier : <code>${esc(mcpData?.config_path || 'opencode.json')}</code> · Les entrées sont de la forme <code>{"type":"local","command":[…],"enabled":true}</code> ou <code>{"type":"remote","url":"…","enabled":true}</code>. N'écris pas de jeton ici.`;
+  }
+
+  async function openMcpModal() {
+    mcpModalOpen = true;
+    $('mcpModal').classList.add('open');
+    $('mcpName').value = ''; $('mcpTarget').value = '';
+    $('mcpList').innerHTML = '<div class="empty">chargement…</div>';
+    await loadMcp();
+  }
+  function closeMcpModal() { mcpModalOpen = false; $('mcpModal').classList.remove('open'); }
+  function updateMcpPlaceholder() {
+    const remote = $('mcpType').value === 'remote';
+    $('mcpTarget').placeholder = remote ? 'URL : http://127.0.0.1:10240/mcp' : 'Commande locale : /chemin/python /chemin/serveur.py --arg';
+  }
+  async function addMcpFromForm() {
+    const name = $('mcpName').value.trim();
+    const type = $('mcpType').value;
+    const target = $('mcpTarget').value.trim();
+    if (!name) { toast('Donne un nom au serveur MCP.', true); return; }
+    if (!target) { toast(type === 'remote' ? 'Indique l’URL du serveur MCP.' : 'Indique la commande du serveur MCP.', true); return; }
+    const body = type === 'remote' ? {name, type, url: target, enabled: true} : {name, type, command: target, enabled: true};
+    try {
+      const r = await fetch('/api/mcp', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.detail || 'Ajout MCP impossible');
+      toast('MCP « ' + d.name + ' » ' + (d.replaced ? 'mis à jour' : 'ajouté') + ' dans opencode.json');
+      $('mcpName').value = ''; $('mcpTarget').value = '';
+      await loadMcp(); await refresh();
+    } catch(e) { toast(String(e.message || e), true); }
+  }
+  async function addMcpDefault(name) {
+    try {
+      const r = await fetch('/api/mcp', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({default: name, enabled: true})});
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.detail || 'Ajout MCP impossible');
+      toast('MCP « ' + d.name + ' » ajouté dans opencode.json');
+      await loadMcp(); await refresh();
+    } catch(e) { toast(String(e.message || e), true); }
+  }
+  async function removeMcp(name) {
+    if (!confirm('Retirer le serveur MCP « ' + name + ' » de opencode.json ?')) return;
+    try {
+      const r = await fetch('/api/mcp/' + encodeURIComponent(name), {method:'DELETE'});
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.detail || 'Retrait impossible');
+      if (d.ok === false) throw new Error(d.error || 'Retrait impossible');
+      toast('MCP « ' + name + ' » retiré');
+      await loadMcp(); await refresh();
+    } catch(e) { toast(String(e.message || e), true); }
+  }
+
   // ------------------------------------------------------------------ sélecteur de projet
   function openProjectChooser() {
     if (lastRunStatus?.managed?.running || lastRunStatus?.worker_alive || lastState?.run?.running) {
@@ -870,6 +1002,8 @@
     projectModalOpen = true;
     $('projectModal').classList.add('open');
     $('newFolderInput').value = '';
+    $('githubCreateCheck').checked = false;
+    refreshGithubStatus();
     const cur = lastState?.project_dir;
     const exists = lastState?.project_exists !== false;
     const start = exists && cur ? cur : (lastState?.home || '');
@@ -894,13 +1028,38 @@
     } catch(e) { toast(String(e.message || e), true); }
   }
 
+  async function refreshGithubStatus() {
+    const hint = $('githubHint');
+    try {
+      const r = await fetch('/api/github/status?probe=1', {cache:'no-store'});
+      const d = await r.json();
+      if (d.configured) { hint.textContent = '✓ GitHub prêt (' + (d.source || 'jeton') + ')'; hint.className = 'github-hint'; }
+      else { hint.textContent = '⚠ ' + (d.hint || 'GITHUB_TOKEN non configuré'); hint.className = 'github-hint err'; }
+    } catch(e) { hint.textContent = '⚠ état GitHub indisponible'; hint.className = 'github-hint err'; }
+  }
+
   async function selectProject(path, create) {
     if (!path) { toast('Indique un chemin de répertoire.', true); return false; }
     try {
-      const r = await fetch('/api/project/select', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({path, create: !!create})});
+      const body = {path, create: !!create};
+      const wantGithub = !!(create && $('githubCreateCheck').checked);
+      if (wantGithub) {
+        body.github = true;
+        body.github_private = ($('githubVisibility').value !== 'public');
+      }
+      const r = await fetch('/api/project/select', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
       const data = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(data.detail || 'Impossible de sélectionner ce répertoire');
-      toast(data.created ? 'Répertoire créé et sélectionné : ' + data.project_dir : 'Projet sélectionné : ' + data.project_dir);
+      if (data.github) {
+        if (data.github.ok) {
+          toast((data.created ? 'Répertoire créé et sélectionné : ' : 'Projet sélectionné : ') + data.project_dir + ' · GitHub : ' + data.github.url + (data.github.private ? ' (privé)' : ' (public)'));
+          $('githubCreateCheck').checked = false;
+        } else {
+          toast('Projet local créé (' + data.project_dir + '), mais GitHub a échoué : ' + (data.github.error || 'erreur'), true);
+        }
+      } else {
+        toast(data.created ? 'Répertoire créé et sélectionné : ' + data.project_dir : 'Projet sélectionné : ' + data.project_dir);
+      }
       closeProjectChooser();
       await refresh();
       return true;
@@ -1009,6 +1168,15 @@
     if (b && b.dataset.sha) loadGitDiff(b.dataset.sha);
   });
   $('projectBtn').addEventListener('click', openProjectChooser);
+  $('mcpBtn').addEventListener('click', openMcpModal);
+  $('mcpCloseBtn').addEventListener('click', closeMcpModal);
+  $('mcpModal').addEventListener('click', (e) => { if (e.target === $('mcpModal')) closeMcpModal(); });
+  $('mcpType').addEventListener('change', updateMcpPlaceholder);
+  $('mcpAddBtn').addEventListener('click', addMcpFromForm);
+  $('mcpName').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addMcpFromForm(); } });
+  $('mcpTarget').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addMcpFromForm(); } });
+  $('mcpList').addEventListener('click', (e) => { const b = e.target.closest('[data-mcp-remove]'); if (b) removeMcp(b.dataset.mcpRemove); });
+  $('mcpDefaults').addEventListener('click', (e) => { const b = e.target.closest('[data-mcp-default]'); if (b) addMcpDefault(b.dataset.mcpDefault); });
   $('launchProjectBtn').addEventListener('click', openProjectChooser);
   $('cancelProjectBtn').addEventListener('click', closeProjectChooser);
   $('browseGoBtn').addEventListener('click', () => loadBrowse($('projectPathInput').value.trim()));
@@ -1035,7 +1203,7 @@
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if (nanoOpen) return;
-    if (projectModalOpen) closeProjectChooser(); else if (modalOpen) closeModal();
+    if (mcpModalOpen) closeMcpModal(); else if (projectModalOpen) closeProjectChooser(); else if (modalOpen) closeModal();
   });
   document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && modalOpen && !projectModalOpen && !nanoOpen) launchMission(); });
 

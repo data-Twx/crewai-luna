@@ -6,7 +6,8 @@ import time
 import unittest
 from pathlib import Path
 
-from textual.widgets import Input, Static
+from textual.widgets import Button, Input, Static
+from unittest import mock
 
 from equipe.settings import Settings
 from equipe.store import EquipeStore
@@ -79,6 +80,80 @@ class TuiTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue((Path(tmp) / "tests" / "test_integration.py").exists())
                 # Mode par défaut enregistré dans le projet
                 self.assertIn((Path(tmp) / ".equipe" / "MODE").read_text(encoding="utf-8").strip(), ("atelier", "amiral", "cockpit"))
+
+    async def test_github_toggle_and_new_project(self):
+        import json
+
+        with tempfile.TemporaryDirectory() as tmp:
+            app = self._app(tmp)
+            async with app.run_test(size=(140, 40)) as pilot:
+                await pilot.pause()
+                btn = app.query_one("#github_new", Button)
+                self.assertIn("Local", str(btn.label))
+                await pilot.click("#github_new")
+                await pilot.pause()
+                self.assertTrue(app.github_create)
+                self.assertIn("GitHub", str(app.query_one("#github_new", Button).label))
+                new_proj = Path(tmp) / "projet-github"
+                gh_ok = {"ok": True, "url": "https://github.com/data-Twx/projet-github", "private": True,
+                         "branch": "main", "pushed": True, "full_name": "data-Twx/projet-github"}
+                with mock.patch("equipe.tui.github_tools.create_and_push", return_value=gh_ok) as mk:
+                    inp = app.query_one("#prompt", Input)
+                    inp.value = f"/project {new_proj}"
+                    await pilot.press("enter")
+                    await pilot.pause()
+                    mk.assert_called_once()
+                    args, kwargs = mk.call_args
+                    self.assertEqual(Path(args[0]), new_proj.resolve())
+                    self.assertTrue(kwargs.get("private"))
+                self.assertFalse(app.github_create)
+                self.assertIn("Local", str(app.query_one("#github_new", Button).label))
+                self.assertFalse((new_proj / "opencode.json").exists())  # GitHub seul n'écrit pas de MCP
+                # Échec GitHub : le projet local reste actif
+                await pilot.click("#github_new")
+                await pilot.pause()
+                fail_proj = Path(tmp) / "projet-echec"
+                with mock.patch("equipe.tui.github_tools.create_and_push", return_value={"ok": False, "error": "jeton absent"}):
+                    inp.value = f"/project {fail_proj}"
+                    await pilot.press("enter")
+                    await pilot.pause()
+                self.assertEqual(app.project_dir, fail_proj.resolve())
+                self.assertTrue((fail_proj / ".equipe" / "ETAT.md").exists())
+                self.assertFalse(app.github_create)
+
+    async def test_mcp_commands_in_tui(self):
+        import json
+
+        with tempfile.TemporaryDirectory() as tmp:
+            app = self._app(tmp)
+            async with app.run_test(size=(140, 40)) as pilot:
+                await pilot.pause()
+                inp = app.query_one("#prompt", Input)
+                inp.value = "/mcp add demo remote http://127.0.0.1:9999/mcp"
+                await pilot.press("enter")
+                await pilot.pause()
+                cfg = json.loads((Path(tmp) / "opencode.json").read_text(encoding="utf-8"))
+                self.assertEqual(cfg["mcp"]["demo"], {"type": "remote", "url": "http://127.0.0.1:9999/mcp", "enabled": True})
+                inp.value = "/mcp add outil local /usr/bin/python3 /tmp/serveur.py --opt"
+                await pilot.press("enter")
+                await pilot.pause()
+                cfg = json.loads((Path(tmp) / "opencode.json").read_text(encoding="utf-8"))
+                self.assertEqual(cfg["mcp"]["outil"]["command"], ["/usr/bin/python3", "/tmp/serveur.py", "--opt"])
+                inp.value = "/mcp add memoire"
+                await pilot.press("enter")
+                await pilot.pause()
+                cfg = json.loads((Path(tmp) / "opencode.json").read_text(encoding="utf-8"))
+                self.assertIn("memoire-partagee", cfg["mcp"])
+                self.assertEqual(cfg["mcp"]["memoire-partagee"]["type"], "local")
+                inp.value = "/mcp remove demo"
+                await pilot.press("enter")
+                await pilot.pause()
+                cfg = json.loads((Path(tmp) / "opencode.json").read_text(encoding="utf-8"))
+                self.assertNotIn("demo", cfg["mcp"])
+                # Entrée invalide : pas de crash
+                inp.value = "/mcp add mauvais remote pas-une-url"
+                await pilot.press("enter")
+                await pilot.pause()
 
     async def test_approve_and_reject_commands(self):
         from equipe.store import TaskSheet

@@ -27,7 +27,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import git_tools
+from . import git_tools, github_tools, mcp_tools
 from .settings import BASE_DIR, MODE_LABELS, MODE_PRESETS, Settings
 from .store import ROLE_LABELS, EquipeStore
 
@@ -111,6 +111,9 @@ class StartRequest(BaseModel):
 class ProjectSelectRequest(BaseModel):
     path: str
     create: bool = False
+    github: bool = False
+    github_repo: str | None = None
+    github_private: bool = True
 
 
 class ChatRequest(BaseModel):
@@ -151,6 +154,16 @@ class ModeRequest(BaseModel):
 class ApprovalRequest(BaseModel):
     decision: Literal["acceptee", "refusee"]
     commentaire: str = ""
+
+
+class MCPServerRequest(BaseModel):
+    name: str = ""
+    type: str = "local"
+    command: str | list[str] | None = None
+    url: str = ""
+    enabled: bool = True
+    default: str | None = None
+    description: str = ""
 
 
 def _read_json(path: Path) -> dict[str, Any]:
@@ -296,6 +309,7 @@ def build_state(settings: Settings) -> dict[str, Any]:
         "run": run_state, "stop_requested": stop_requested,
         "pause_requested": store.path("PAUSE").exists() if store.exists() else False,
         "paused": bool(run_state.get("paused")) or (store.path("PAUSE").exists() if store.exists() else False),
+        "github": github_tools.status(probe_gh=False),
         "files": store.project_tree(max_entries=40) if store.exists() else [],
     }
 
@@ -389,14 +403,59 @@ def create_app(settings: Settings) -> FastAPI:
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
+    @app.get("/api/github/status")
+    def github_status_endpoint(probe: bool = Query(default=True)) -> JSONResponse:
+        return JSONResponse(github_tools.status(probe_gh=probe))
+
+    # ------------------------------------------------------------------ MCP (opencode.json du projet)
+    @app.get("/api/mcp")
+    def mcp_list_endpoint() -> JSONResponse:
+        project = cfg().project_dir
+        try:
+            servers = mcp_tools.list_servers(project)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        return JSONResponse({"ok": True, "servers": servers, "defaults": mcp_tools.available_defaults(project),
+                             "config_path": str(project / "opencode.json")})
+
+    @app.post("/api/mcp")
+    def mcp_add_endpoint(req: MCPServerRequest) -> JSONResponse:
+        project = cfg().project_dir
+        try:
+            if req.default:
+                res = mcp_tools.add_default(project, req.default, enabled=req.enabled)
+            else:
+                res = mcp_tools.add_server(project, req.name, req.type, command=req.command, url=req.url,
+                                           enabled=req.enabled, description=req.description)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        store = EquipeStore(project)
+        if store.exists():
+            store.append_journal("humain", "mcp", f"Ajout MCP « {res['name']} » ({res['server']['type']})")
+        return JSONResponse(res)
+
+    @app.delete("/api/mcp/{name}")
+    def mcp_delete_endpoint(name: str) -> JSONResponse:
+        project = cfg().project_dir
+        try:
+            res = mcp_tools.remove_server(project, name)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        if res.get("ok"):
+            store = EquipeStore(project)
+            if store.exists():
+                store.append_journal("humain", "mcp", f"Retrait MCP « {name} »")
+        return JSONResponse(res)
+
     @app.post("/api/project/select")
     def project_select(req: ProjectSelectRequest) -> JSONResponse:
         poll_proc()
         if proc_running():
             raise HTTPException(status_code=409, detail="Arrêtez la mission en cours avant de changer de répertoire.")
         raw = (req.path or "").strip()
+        existed_before = False
         try:
-            existed = _resolve_user_path(raw).exists()
+            existed_before = _resolve_user_path(raw).exists()
             path = _prepare_project_dir(raw, create=req.create)
         except FileNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc))
@@ -405,8 +464,20 @@ def create_app(settings: Settings) -> FastAPI:
         store = EquipeStore(path)
         store.ensure_structure()
         set_project(path)
-        return JSONResponse({"project_dir": str(path), "created": not existed, "selected": True,
-                             "has_mission": bool(store.read_mission_text().strip()) and "<à remplir>" not in store.read_mission_text()})
+        github_result: dict[str, Any] | None = None
+        if req.github and req.create and not existed_before:
+            github_result = github_tools.create_and_push(
+                path, repo_name=req.github_repo, private=req.github_private,
+            )
+            if github_result.get("ok"):
+                store.append_journal("humain", "github", f"Dépôt GitHub créé : {github_result.get('url', '')} ({'privé' if github_result.get('private') else 'public'})")
+            else:
+                store.append_journal("humain", "github-erreur", str(github_result.get("error", ""))[:200])
+        response: dict[str, Any] = {"project_dir": str(path), "created": not existed_before, "selected": True,
+                                     "has_mission": bool(store.read_mission_text().strip()) and "<à remplir>" not in store.read_mission_text()}
+        if github_result is not None:
+            response["github"] = github_result
+        return JSONResponse(response)
 
     @app.get("/api/run/status")
     def run_status() -> JSONResponse:

@@ -27,10 +27,10 @@ from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
-from textual.widgets import Footer, Input, OptionList, RichLog, Static, TabbedContent, TabPane
+from textual.widgets import Button, Footer, Input, OptionList, RichLog, Static, TabbedContent, TabPane
 from textual.widgets.option_list import Option
 
-from . import git_tools
+from . import git_tools, github_tools, mcp_tools
 from .dashboard import editor_target
 from .settings import BASE_DIR, MODE_LABELS, MODE_PRESETS, Settings
 from .store import AGENTS, ROLE_LABELS, EquipeStore
@@ -65,6 +65,14 @@ HELP_TEXT = """Commandes Luna TUI
     /git push               pousser la branche courante (tape explicite = confirmation)
   Divers
     /status                 résumé dans le chat · /help cette aide · /quit quitter (Ctrl+Q)
+    Bouton [💻 Local seul]  clique pour basculer [🌐 GitHub (privé)] : lors d'un /project ou /new,
+                            crée aussi le dépôt GitHub privé et pousse le commit initial
+  MCP (opencode.json du projet)
+    /mcp                    lister les serveurs MCP du projet
+    /mcp add <nom> local <commande…>      ajouter un serveur local (ex. /mcp add demo local /usr/bin/python /tmp/s.py)
+    /mcp add <nom> remote <url>           ajouter un serveur distant (ex. /mcp add wire remote http://127.0.0.1:10240/mcp)
+    /mcp add memoire-partagee | agentswired   modèles prêts à l'emploi
+    /mcp remove <nom>       retirer un serveur MCP
 Touches : F1 Flux · F2 Journal · F3 Chat · F4 Fichiers · F5 Git · Ctrl+R rafraîchir · Ctrl+P pause · Ctrl+S shell
 """
 
@@ -127,6 +135,11 @@ class LunaTUI(App):
     #prompt_label { width: 2; color: #62f0c5; padding-top: 1; }
     #prompt { width: 1fr; background: #0b1020; color: #e8edff; border: tall #62f0c5; }
     #prompt:focus { border: tall #9a8cff; }
+    #github_new {
+        width: auto; min-width: 0; height: 3; margin: 1 0 0 1; padding: 0 1;
+        background: #0b1020; color: #8c97ba; border: tall #263252;
+    }
+    #github_new:hover { border: tall #62f0c5; color: #62f0c5; }
     #hint_footer { height: 1; padding: 0 1; background: #0d1326; color: #5d688a; }
     RichLog { scrollbar-size: 1 1; }
     """
@@ -158,6 +171,7 @@ class LunaTUI(App):
         self.mode = self.settings.mode
         self.proc: subprocess.Popen | None = None
         self.proc_log: Path | None = None
+        self.github_create = False
         self._proc_reported = True
         self._journal_seen = 0
         self._chat_seen = 0
@@ -222,6 +236,7 @@ class LunaTUI(App):
         with Horizontal(id="prompt_bar"):
             yield Static("❯", id="prompt_label")
             yield Input(placeholder="Mission, message au coordinateur, ou /help …", id="prompt")
+            yield Button("💻 Local seul", id="github_new")
         yield Static(id="hint_footer")
         yield Footer()
 
@@ -510,6 +525,26 @@ class LunaTUI(App):
             pass
 
     # ------------------------------------------------------------------ input & commands
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "github_new":
+            self.github_create = not self.github_create
+            self._update_github_button()
+            self.notify_ok(
+                "Création GitHub activée (dépôt privé) pour le prochain /project ou /new."
+                if self.github_create else "Création locale uniquement (GitHub désactivé)."
+            )
+            try:
+                self.query_one("#prompt", Input).focus()
+            except Exception:
+                pass
+
+    def _update_github_button(self) -> None:
+        try:
+            btn = self.query_one("#github_new", Button)
+            btn.label = "🌐 GitHub (privé)" if self.github_create else "💻 Local seul"
+        except Exception:
+            pass
+
     def on_input_submitted(self, event: Input.Submitted) -> None:
         raw = (event.value or "").strip()
         event.input.value = ""
@@ -585,6 +620,8 @@ class LunaTUI(App):
                 self._cmd_cat(arg)
             elif cmd == "/shell":
                 self.action_open_shell()
+            elif cmd == "/mcp":
+                self._cmd_mcp(arg)
             elif cmd == "/git":
                 self._cmd_git(arg)
             else:
@@ -690,6 +727,22 @@ class LunaTUI(App):
             self.settings = self.settings.with_mode(mode)
         self._reset_views()
         self.notify_ok(f"Projet actif : {self.project_dir}")
+        if create and self.github_create:
+            res = github_tools.create_and_push(self.project_dir, private=True)
+            if res.get("ok"):
+                self.notify_ok(f"Dépôt GitHub privé créé : {res.get('url', '')} (branche {res.get('branch', '')})")
+                try:
+                    self.store.append_journal("humain", "github", f"Dépôt GitHub créé : {res.get('url', '')} (privé)")
+                except Exception:
+                    pass
+            else:
+                self.notify_err("Projet local créé, mais GitHub a échoué : " + str(res.get("error", "erreur"))[:350])
+                try:
+                    self.store.append_journal("humain", "github-erreur", str(res.get("error", ""))[:200])
+                except Exception:
+                    pass
+            self.github_create = False
+            self._update_github_button()
         self.refresh_state(force=True)
 
     def _reset_views(self) -> None:
@@ -725,6 +778,69 @@ class LunaTUI(App):
             text = raw.decode("utf-8", errors="replace")
             self._write_system(f"── {rel} ({target.stat().st_size} o) ──\n{text}" + ("\n…[tronqué]" if target.stat().st_size > len(raw) else ""))
         self.action_show_tab("chat")
+
+    def _cmd_mcp(self, arg: str) -> None:
+        project = self.project_dir
+        if not arg:
+            try:
+                servers = mcp_tools.list_servers(project)
+            except ValueError as exc:
+                self.notify_err(str(exc))
+                return
+            lines = ["Serveurs MCP (opencode.json) :"]
+            if not servers:
+                lines.append("  (aucun)")
+            for s in servers:
+                target = s["url"] if s["type"] == "remote" else " ".join(s["command"])
+                lines.append(f"  - {s['name']} [{s['type']}{'' if s['enabled'] else ', off'}] {target}")
+            lines.append("Ajouter : /mcp add <nom> local <commande…> | /mcp add <nom> remote <url> | /mcp add memoire-partagee | /mcp add agentswired")
+            lines.append("Retirer : /mcp remove <nom>")
+            self.action_show_tab("chat")
+            self._write_system("\n".join(lines))
+            return
+        parts = arg.split(maxsplit=2)
+        sub = parts[0].lower()
+        try:
+            if sub == "add":
+                if len(parts) == 2 and parts[1].strip().lower() in ("memoire-partagee", "memoire", "memory", "agentswired", "wire"):
+                    res = mcp_tools.add_default(project, parts[1].strip())
+                elif len(parts) == 3:
+                    name, rest = parts[1].strip(), parts[2].strip()
+                    kind_parts = rest.split(maxsplit=1)
+                    kind = kind_parts[0].lower() if kind_parts else ""
+                    if kind not in ("local", "remote") or len(kind_parts) < 2:
+                        self.notify_err("Usage : /mcp add <nom> local <commande…> | remote <url>")
+                        return
+                    target = kind_parts[1].strip()
+                    if kind == "local":
+                        res = mcp_tools.add_server(project, name, "local", command=target)
+                    else:
+                        res = mcp_tools.add_server(project, name, "remote", url=target)
+                else:
+                    self.notify_err("Usage : /mcp add <nom> local <commande…> | remote <url> | memoire-partagee | agentswired")
+                    return
+                self.notify_ok(f"MCP « {res['name']} » {'mis à jour' if res.get('replaced') else 'ajouté'} dans opencode.json")
+                try:
+                    self.store.append_journal("humain", "mcp", f"Ajout MCP « {res['name']} » ({res['server']['type']})")
+                except Exception:
+                    pass
+            elif sub == "remove":
+                if len(parts) < 2:
+                    self.notify_err("Usage : /mcp remove <nom>")
+                    return
+                res = mcp_tools.remove_server(project, parts[1].strip())
+                if not res.get("ok"):
+                    self.notify_err(str(res.get("error", "Retrait impossible")))
+                    return
+                self.notify_ok(f"MCP « {parts[1].strip()} » retiré de opencode.json")
+                try:
+                    self.store.append_journal("humain", "mcp", f"Retrait MCP « {parts[1].strip()} »")
+                except Exception:
+                    pass
+            else:
+                self.notify_err("Usage : /mcp [add … | remove <nom>]")
+        except ValueError as exc:
+            self.notify_err(str(exc))
 
     def _cmd_git(self, arg: str) -> None:
         store = self.store
