@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from .demo_brain import demo_coder, demo_coordinator
-from .git_tools import commit_task_files, ensure_mission_branch, git_status
+from .git_tools import commit_task_files, ensure_mission_branch, git_status, init_repo
 from .memory_store import MemoryStore
 from .schemas import (
     CoderResult,
@@ -286,6 +286,27 @@ class TeamRunner:
             test = rt.get("test") or {}
             report_ok = (store.recu_dir / f"{task.id}.{task.assigne_a}.md").exists()
             accept = review.decision == "acceptee" and bool(test.get("ok")) and bool(test.get("commande")) and report_ok
+            if accept and self.settings.require_approval:
+                appr = rt.get("approbation") or {}
+                human_decision = appr.get("decision")
+                if human_decision == "acceptee":
+                    rt.pop("en_attente_approbation", None)
+                    rt.pop("approbation", None)
+                elif human_decision == "refusee":
+                    review.decision = "refusee"
+                    review.commentaire = f"Refusée par validation humaine : {appr.get('commentaire') or 'sans motif'}"
+                    rt.pop("en_attente_approbation", None)
+                    rt.pop("approbation", None)
+                    accept = False
+                else:
+                    if not rt.get("en_attente_approbation"):
+                        rt["en_attente_approbation"] = True
+                        store.write_runtime(task.id, rt)
+                        store.append_journal("coordinateur", "approbation-attente",
+                                             f"{task.id} prête — validation humaine requise (mode amiral)")
+                        store.send_message("coordinateur", task.assigne_a, "information", task.id,
+                                           f"{task.id} est prête ; en attente de validation humaine avant d'être terminée.")
+                    continue
             if accept:
                 task.statut = "done"
                 task.fin_utc = now_utc()
@@ -795,6 +816,16 @@ class TeamRunner:
         already_done = existing_etat.get("mission") == "TERMINEE" and not fresh and not mission
         mode_label = "demo" if self.demo else "crewai"
         store.prepare_mission(mission, fresh=fresh, mode_label=mode_label)
+        # Mode d'équipe : fichier .equipe/MODE prioritaire, sinon TEAM_MODE/env, sinon atelier.
+        mode = self.settings.mode
+        try:
+            mode_file = store.path("MODE")
+            if mode_file.exists():
+                mode = (mode_file.read_text(encoding="utf-8").strip().lower() or mode)
+        except Exception:
+            pass
+        self.settings = self.settings.with_mode(mode)
+        self.state.team_mode = self.settings.mode
         if already_done:
             print("Mission déjà TERMINEE (utilisez --fresh pour recommencer).")
             return 0
@@ -807,13 +838,23 @@ class TeamRunner:
         self.recover_previous_run()
         self.memory_block = self.load_memory_context()
         if self.settings.git_enabled:
-            gi = ensure_mission_branch(store.project_dir, store.mission_title(), fresh=fresh)
-            if gi.get("ok"):
-                self.state.git_branch = gi.get("branch", "")
-                store.append_journal("coordinateur", "git",
-                                     f"Branche {gi.get('branch') or '?'} ({'créée' if gi.get('created') else 'réutilisée'})")
+            if self.settings.git_auto_branch:
+                gi = ensure_mission_branch(store.project_dir, store.mission_title(), fresh=fresh)
+                if gi.get("ok"):
+                    self.state.git_branch = gi.get("branch", "")
+                    store.append_journal("coordinateur", "git",
+                                         f"Branche {gi.get('branch') or '?'} ({'créée' if gi.get('created') else 'réutilisée'})")
+                else:
+                    store.append_journal("coordinateur", "git-erreur", str(gi.get("output", ""))[:220])
             else:
-                store.append_journal("coordinateur", "git-erreur", str(gi.get("output", ""))[:220])
+                ir = init_repo(store.project_dir)
+                if ir.get("ok"):
+                    gs = git_status(store.project_dir)
+                    self.state.git_branch = gs.get("branch", "")
+                    store.append_journal("coordinateur", "git",
+                                         f"Dépôt prêt (branche {gs.get('branch') or '?'}) — Git manuel, aucun commit automatique")
+                else:
+                    store.append_journal("coordinateur", "git-erreur", str(ir.get("output", ""))[:220])
         etat = store.read_etat()
         etat.update({"mission": "EN_COURS", "coordinateur": "actif"})
         store.write_etat(etat)

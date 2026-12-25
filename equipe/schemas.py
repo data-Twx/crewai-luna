@@ -113,6 +113,7 @@ class RunState(BaseModel):
     memory_enabled: bool = False
     memory_context_chars: int = 0
     memory_last_ref: str = ""
+    team_mode: str = ""
     git_branch: str = ""
     git_last_commit: str = ""
 

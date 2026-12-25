@@ -1,6 +1,7 @@
 """Tests des modes interactifs : Git auto du runner, chat humain/coordinateur, pause coopérative, API dashboard."""
 from __future__ import annotations
 
+import json
 import subprocess
 import tempfile
 import threading
@@ -14,7 +15,7 @@ from equipe.prompts import coordinator_description
 from equipe.runner import TeamRunner
 from equipe.schemas import CoordinatorDecision
 from equipe.settings import Settings
-from equipe.store import EquipeStore
+from equipe.store import EquipeStore, TaskSheet
 
 
 class RunnerModesTests(unittest.TestCase):
@@ -69,6 +70,66 @@ class RunnerModesTests(unittest.TestCase):
             store.mark_human_chat_seen(total)
             pending2, _ = store.pending_human_chat()
             self.assertEqual(pending2, [])
+
+    def test_mode_cockpit_git_manual_no_auto_commits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            settings = Settings(project_dir=tmp, dry_run=True, max_cycles=12, cycle_pause=0,
+                                memory_enabled=False, git_enabled=True, mode="cockpit")
+            code = TeamRunner(settings, EquipeStore(tmp), demo=True).run(
+                mission="Démo Luna : construire deux modules et leur test d'intégration", fresh=True)
+            self.assertEqual(code, 0)
+            gs = git_tools.git_status(Path(tmp))
+            self.assertTrue(gs["is_repo"])
+            self.assertEqual(gs["branch"], "main")
+            self.assertEqual(gs["commits"], [])
+            self.assertFalse(gs["clean"])
+            events = [j for j in EquipeStore(tmp).read_journal()]
+            self.assertTrue(any("Git manuel" in j["detail"] or "Git manuel" in (j.get("event") or "") for j in events) or any(j["event"] == "git" for j in events))
+
+    def test_mode_amiral_requires_human_approval(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            settings = Settings(project_dir=tmp, dry_run=True, max_cycles=16, cycle_pause=0.25,
+                                memory_enabled=False, git_enabled=False, mode="amiral")
+            store = EquipeStore(tmp)
+            runner = TeamRunner(settings, store, demo=True)
+            result = {}
+
+            def target():
+                try:
+                    result["code"] = runner.run(mission="Démo Luna : construire deux modules et leur test d'intégration", fresh=True)
+                except Exception as exc:  # pragma: no cover
+                    result["error"] = f"{type(exc).__name__}: {exc}"
+
+            th = threading.Thread(target=target, daemon=True)
+            th.start()
+            approved: list[str] = []
+            deadline = time.time() + 25
+            while time.time() < deadline and th.is_alive():
+                time.sleep(0.05)
+                for t in store.list_tasks():
+                    if t.statut != "review":
+                        continue
+                    rt = store.read_runtime(t.id)
+                    if rt.get("en_attente_approbation") and not rt.get("approbation") and t.id not in approved:
+                        rt["approbation"] = {"decision": "acceptee", "commentaire": "OK humain", "utc": "2026-01-01T00:00:00Z"}
+                        store.write_runtime(t.id, rt)
+                        approved.append(t.id)
+                rs_path = Path(tmp) / ".equipe" / "RUN_STATE.json"
+                if rs_path.exists():
+                    try:
+                        rs = json.loads(rs_path.read_text(encoding="utf-8"))
+                        if not rs.get("running"):
+                            break
+                    except Exception:
+                        pass
+            th.join(timeout=10)
+            self.assertFalse(th.is_alive(), "le runner aurait dû terminer après validations")
+            self.assertEqual(result.get("code"), 0, result)
+            self.assertEqual(len(approved), 3, approved)
+            self.assertEqual(store.read_etat()["mission"], "TERMINEE")
+            self.assertTrue(all(t.statut == "done" for t in store.list_tasks()))
+            events = [j["event"] for j in store.read_journal()]
+            self.assertIn("approbation-attente", events)
 
     def test_pause_resume_while_running(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -171,6 +232,33 @@ class DashboardModesApiTests(unittest.TestCase):
                 # Pause sans mission en cours → 409 propre
                 r = client.post("/api/run/pause")
                 self.assertEqual(r.status_code, 409)
+                # Modes d'équipe : cockpit / atelier / amiral
+                self.assertEqual(client.post("/api/mode", json={"mode": "inconnu"}).status_code, 400)
+                r = client.post("/api/mode", json={"mode": "cockpit"})
+                self.assertTrue(r.json()["ok"], r.text)
+                st = client.get("/api/state").json()
+                self.assertEqual(st["settings"]["mode"], "cockpit")
+                self.assertFalse(st["settings"]["git_auto_branche"])
+                r = client.post("/api/mode", json={"mode": "amiral"})
+                self.assertTrue(r.json()["ok"], r.text)
+                st = client.get("/api/state").json()
+                self.assertEqual(st["settings"]["mode"], "amiral")
+                self.assertTrue(st["settings"]["validation_humaine"])
+                self.assertEqual((Path(tmp) / ".equipe" / "MODE").read_text(encoding="utf-8").strip(), "amiral")
+                # Validation humaine d'une tâche en revue
+                store = EquipeStore(tmp)
+                store.ensure_structure()
+                task = TaskSheet(id="T-0001", titre="Test approbation", statut="review", assigne_a="agentCodage1",
+                                 fichiers_autorises=["README.md"], test_commande="true", objectif="test")
+                store.write_task(task)
+                store.write_runtime("T-0001", {"test": {"commande": "true", "code": 0, "ok": True, "sortie": ""}})
+                self.assertEqual(client.post("/api/tasks/T-9999/approval", json={"decision": "acceptee"}).status_code, 404)
+                r = client.post("/api/tasks/T-0001/approval", json={"decision": "acceptee", "commentaire": "OK humain"})
+                self.assertTrue(r.json()["ok"], r.text)
+                st = client.get("/api/state").json()
+                tstate = next(t for t in st["tasks"] if t["id"] == "T-0001")
+                self.assertEqual(tstate["approbation"]["decision"], "acceptee")
+                self.assertEqual(tstate["approbation"]["commentaire"], "OK humain")
 
 
 if __name__ == "__main__":

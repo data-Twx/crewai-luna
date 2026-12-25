@@ -20,7 +20,7 @@ import termios
 import time
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -28,7 +28,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import git_tools
-from .settings import BASE_DIR, Settings
+from .settings import BASE_DIR, MODE_LABELS, MODE_PRESETS, Settings
 from .store import ROLE_LABELS, EquipeStore
 
 WEB_INDEX = Path(__file__).resolve().parent / "web" / "index.html"
@@ -144,6 +144,15 @@ class GitPushRequest(BaseModel):
     confirm: bool = False
 
 
+class ModeRequest(BaseModel):
+    mode: str
+
+
+class ApprovalRequest(BaseModel):
+    decision: Literal["acceptee", "refusee"]
+    commentaire: str = ""
+
+
 def _read_json(path: Path) -> dict[str, Any]:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -231,6 +240,8 @@ def build_state(settings: Settings) -> dict[str, Any]:
                              "commande": test.get("commande", ""), "sortie": str(test.get("sortie", ""))[:800] if test else ""},
             "tentatives": int(rt.get("tentatives", 0) or 0),
             "a_un_rapport": (store.recu_dir / f"{t.id}.{t.assigne_a}.md").exists() if store.exists() else False,
+            "attente_approbation": bool(rt.get("en_attente_approbation")),
+            "approbation": rt.get("approbation"),
         })
     agents = []
     for role, label in ROLE_LABELS.items():
@@ -293,15 +304,29 @@ def create_app(settings: Settings) -> FastAPI:
     app = FastAPI(title="Équipe CrewAI — Luna Command Center", docs_url="/api/docs", redoc_url=None)
     if WEB_VENDOR.exists():
         app.mount("/vendor", StaticFiles(directory=str(WEB_VENDOR)), name="vendor")
-    app.state.settings = settings
+    app.state.settings = settings.with_mode(settings.mode)
     app.state.proc: subprocess.Popen | None = None
     app.state.last_exit: dict[str, Any] = {}
 
     def cfg() -> Settings:
         return app.state.settings
 
+    def _mode_from_disk(path: Path) -> str:
+        try:
+            mf = path / ".equipe" / "MODE"
+            if mf.exists():
+                m = mf.read_text(encoding="utf-8").strip().lower()
+                if m in MODE_PRESETS:
+                    return m
+        except Exception:
+            pass
+        return "atelier"
+
+    app.state.settings = app.state.settings.with_mode(_mode_from_disk(app.state.settings.project_dir))
+
     def set_project(path: Path) -> None:
-        app.state.settings = replace(app.state.settings, project_dir=path.resolve())
+        mode = _mode_from_disk(path)
+        app.state.settings = replace(cfg(), project_dir=path.resolve()).with_mode(mode)
         app.state.last_exit = {}
 
     def log_path() -> Path:
@@ -422,6 +447,7 @@ def create_app(settings: Settings) -> FastAPI:
                 raise HTTPException(status_code=400, detail=str(exc))
             set_project(project)
         store = EquipeStore(project)
+        mode = cfg().mode if cfg().mode in MODE_PRESETS else "atelier"
         mission = (req.mission or "").strip()
         if req.fresh:
             if not mission:
@@ -433,6 +459,7 @@ def create_app(settings: Settings) -> FastAPI:
             existing = store.read_mission_text()
             if not mission and (not existing.strip() or "<à remplir>" in existing):
                 raise HTTPException(status_code=400, detail="Aucune mission : saisissez une mission pour ce projet.")
+        store.path("MODE").write_text(mode + "\n", encoding="utf-8")
         # Réinitialise l'état d'arrêt/erreur précédent sans toucher aux tâches.
         for marker in ("STOP", "BLOCAGE.md"):
             try:
@@ -455,6 +482,35 @@ def create_app(settings: Settings) -> FastAPI:
         app.state.last_exit = {}
         return JSONResponse({"started": True, "pid": proc.pid, "demo": demo_flag,
                              "project_dir": str(project), "log_path": str(lp)})
+
+    @app.post("/api/mode")
+    def set_mode(req: ModeRequest) -> JSONResponse:
+        mode = (req.mode or "").strip().lower()
+        if mode not in MODE_PRESETS:
+            raise HTTPException(status_code=400, detail="Mode inconnu (cockpit, atelier ou amiral).")
+        store = EquipeStore(cfg().project_dir)
+        store.ensure_structure()
+        store.path("MODE").write_text(mode + "\n", encoding="utf-8")
+        app.state.settings = cfg().with_mode(mode)
+        store.append_journal("humain", "mode", f"Mode d'équipe réglé sur « {MODE_LABELS[mode]} »")
+        return JSONResponse({"ok": True, "mode": mode, "label": MODE_LABELS[mode], "settings": cfg().display()})
+
+    @app.post("/api/tasks/{task_id}/approval")
+    def task_approval(task_id: str, req: ApprovalRequest) -> JSONResponse:
+        store = EquipeStore(cfg().project_dir)
+        store.ensure_structure()
+        task = store.get_task(task_id)
+        if task is None:
+            raise HTTPException(status_code=404, detail="Tâche introuvable.")
+        if task.statut != "review":
+            raise HTTPException(status_code=409, detail="La tâche n'est pas en revue (validation humaine inutile).")
+        rt = store.read_runtime(task_id)
+        comment = (req.commentaire or "").strip()[:500]
+        rt["approbation"] = {"decision": req.decision, "commentaire": comment, "utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+        store.write_runtime(task_id, rt)
+        store.append_journal("humain", "approbation", f"{task_id} : {req.decision}" + (f" — {comment[:120]}" if comment else ""))
+        store.add_chat("humain", f"[Validation {task_id}] {req.decision}" + (f" — {comment}" if comment else ""))
+        return JSONResponse({"ok": True, "task_id": task_id, "decision": req.decision})
 
     @app.get("/api/chat")
     def chat_list() -> JSONResponse:

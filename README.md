@@ -116,11 +116,21 @@ TEAM_MEMORY_LIMIT=8                            # nombre max d'entrées récupér
 - Pour inspecter la mémoire depuis la CLI : `../memoire_mcp/.venv/bin/python ../memoire_mcp/memoire.py --project /chemin/projet recent` (ou `stats --compact`).
 - Un souci de mémoire (base inaccessible, disque, secret refusé) n'interrompt jamais la mission : l'événement est consigné dans `JOURNAL.md` et le runner continue.
 
-### Git automatique (activé par défaut)
+### Modes d'équipe (sélecteur en haut du dashboard)
+Le préréglage actif est stocké dans `.equipe/MODE` et se change avec le sélecteur **MODE** (ou `POST /api/mode` `{"mode": "..."}`) ; il s'applique au prochain lancement et le sélecteur est désactivé pendant une mission. Pour la CLI : `TEAM_MODE=atelier` ou écrire le mot dans `.equipe/MODE` avant `main.py run`.
+
+| Mode | Effet |
+| --- | --- |
+| `cockpit` | **Git manuel** : dépôt initialisé au démarrage, aucune branche de mission ni commit automatique ; tout le reste (pause/chat, shell, mémoire, panneau Git) reste actif. |
+| `atelier` (défaut) | **Git auto** : branche `mission/<slug>-<date>` + commit par tranche acceptée. |
+| `amiral` | **Git auto + validation humaine** : une tâche dont les tests sont OK reste en `review` avec le badge « ⏳ validation humaine » et les boutons **✓ Accepter / ✗ Refuser** (motif possible) ; le coordinateur ne la passe `done` (et ne la commite) qu'après ta décision (API `POST /api/tasks/{id}/approval`). |
+
+### Git automatique (activé par défaut en atelier/amiral)
 ```dotenv
 TEAM_GIT_ENABLED=true          # dépôt propre au projet, suivi Git automatique
-TEAM_GIT_AUTO_BRANCH=true      # branche mission/<slug>-<horodatage> au lancement
-TEAM_GIT_AUTO_COMMIT=true      # commit des fichiers de chaque tranche acceptée
+TEAM_GIT_AUTO_BRANCH=true      # (piloté par le mode) branche mission/<slug>-<horodatage> au lancement
+TEAM_GIT_AUTO_COMMIT=true      # (piloté par le mode) commit des fichiers de chaque tranche acceptée
+TEAM_MODE=atelier              # cockpit | atelier | amiral (défaut) — .equipe/MODE prioritaire
 ```
 - Le dépôt est initialisé dans le répertoire projet s'il n'existe pas (`git init -b main`), avec identité locale `Luna Team <luna@crewai.local>` si aucune n'est configurée et exclusion de `.equipe/`, `__pycache__/`, etc. dans `.git/info/exclude`.
 - À la reprise d'une mission (sans `--fresh`) sur une branche `mission/...`, la branche est réutilisée ; sinon une nouvelle branche est créée.
@@ -190,7 +200,7 @@ python3 /home/datatwix/devellopement/promptmanager/crewai_equipe/main.py dashboa
 - **Vue** : titre de mission, pourcentage de progression, cycle `n / max`, compteurs (terminées, en cours, revue, à faire, bloquées, tentatives), 3 cartes d'agents (état, tâche en cours), kanban 5 colonnes (À faire / En cours / En revue / Terminées / Bloquées) avec badges de test, feed des messages, terminal du journal, log brut du runner.
 - **Bouton « ＋ Nouvelle mission »** : ouvre une modale avec la mission, le projet cible (modifiable), l'option « Mode démo local » et « Repartir de zéro ». Le dashboard lance le runner en sous-processus dans le répertoire choisi et affiche sa progression.
 - **Bouton « Arrêter »** : dépose `.equipe/STOP` et envoie `SIGINT` au processus géré ; le runner termine proprement (mission `ANNULEE`, messages de fin).
-- **API** : `GET /api/health`, `GET /api/state`, `GET /api/projects/browse?path=…`, `POST /api/project/select` (`{path, create}`), `GET /api/files`, `GET /api/file?path=…`, `WS /ws/nano?path=…` (nano `--view` en PTY, sortie binaire, entrées/redimensionnement JSON), `GET /api/git`, `GET /api/git/diff?commit=…`, `POST /api/git/{init,commit,branch,checkout,merge,merge-abort,revert-last,revert-abort,push}`, `GET /api/chat`, `POST /api/chat` (`{message}`), `POST /api/run/pause`, `POST /api/run/resume`, `/shell`, `WS /ws/shell`, `GET /api/run/status`, `POST /api/run/start` (`{mission, fresh, demo, project_dir?, create_project?}`), `POST /api/run/stop`.
+- **API** : `GET /api/health`, `GET /api/state`, `GET /api/projects/browse?path=…`, `POST /api/project/select` (`{path, create}`), `GET /api/files`, `GET /api/file?path=…`, `WS /ws/nano?path=…` (nano `--view` en PTY, sortie binaire, entrées/redimensionnement JSON), `GET /api/git`, `GET /api/git/diff?commit=…`, `POST /api/git/{init,commit,branch,checkout,merge,merge-abort,revert-last,revert-abort,push}`, `POST /api/mode` (`{mode}`), `POST /api/tasks/{id}/approval` (`{decision, commentaire}`), `GET /api/chat`, `POST /api/chat` (`{message}`), `POST /api/run/pause`, `POST /api/run/resume`, `/shell`, `WS /ws/shell`, `GET /api/run/status`, `POST /api/run/start` (`{mission, fresh, demo, project_dir?, create_project?}`), `POST /api/run/stop`.
 - **Sécurité** : le dashboard n'a pas d'authentification ; il écoute par défaut sur `127.0.0.1`. Ne l'expose pas sur le réseau public sans protection. Le sélecteur liste les répertoires mais ne lit aucun contenu de fichier. Le runner reste utilisable sans dashboard.
 
 ---
@@ -279,9 +289,9 @@ cd crewai_equipe
 - `test_dashboard.py` : page HTML, `/api/state`, `/api/run/status`, lancement d'une mission démo depuis l'API, **parcours de répertoires, création/sélection d'un nouveau projet et lancement d'une mission dans un autre répertoire créé à la volée**, liste/lecture des fichiers, gardes de chemins et assets xterm locaux.
 - `test_memory_integration.py` : bilan de mission sauvegardé automatiquement et rechargeable via `memory_context`, notes `memoires` du coordinateur enregistrées, secrets refusés proprement, mémoire désactivée sans création de base.
 - `test_git_tools.py` : initialisation, identité/exclusions, commits, diff, branches, fusion, revert, push vers un remote bare, branche de mission et commits ciblés par tranche.
-- `test_modes.py` : Git automatique du runner (branche + commits par tranche), chat humain → prompt coordinateur → réponse, pause/reprise réelle pendant une mission, endpoints `/api/git*`, `/api/chat`, `/api/run/pause`, page `/shell`.
+- `test_modes.py` : Git automatique du runner (branche + commits par tranche), chat humain → prompt coordinateur → réponse, pause/reprise réelle pendant une mission, endpoints `/api/git*`, `/api/chat`, `/api/run/pause`, page `/shell`, **mode cockpit** (Git manuel sans commits auto), **mode amiral** (validation humaine obligatoire des 3 tâches), API `/api/mode` et `/api/tasks/{id}/approval`.
 
-Résultat attendu : `Ran 26 tests ... OK` (les warnings de dépréciation CrewAI sont normaux).
+Résultat attendu : `Ran 28 tests ... OK` (les warnings de dépréciation CrewAI sont normaux).
 
 ---
 
