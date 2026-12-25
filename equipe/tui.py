@@ -355,7 +355,7 @@ class LunaTUI(App):
         key_txt = f"clé {llm['source_cle']}" if llm.get("api_key_configuree") else "aucune clé"
         line3 = (
             f"[#8c97ba]LLM[/] {escape(self.settings.model)} → {escape(str(llm.get('base_url', '?')))}  "
-            f"{escape(key_txt)}"
+            f"effort {escape(str(llm.get('reasoning_effort', 'high')))} · {escape(key_txt)}"
         )
         self.query_one("#status_header", Static).update(f"{line1}\n{line2}\n{line3}")
 
@@ -693,6 +693,7 @@ class LunaTUI(App):
             f"Tâches : {counts}",
             f"Run : running={rs.get('running')} paused={rs.get('paused')} exit={rs.get('exit_reason', '')}",
             f"LLM : {self.settings.model} → {self.settings.display().get('base_url')} · "
+            f"effort {self.settings.reasoning_effort} · "
             f"{('clé ' + str(self.settings.display().get('source_cle'))) if self.settings.api_key else 'aucune clé'}",
             f"Mémoire : {'on' if self.settings.memory_enabled else 'off'} · Git : {'on' if self.settings.git_enabled else 'off'} · branche {rs.get('git_branch') or '—'}",
         ]

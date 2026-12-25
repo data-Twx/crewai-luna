@@ -46,6 +46,7 @@ def build_crew_llm(settings: Settings):
         api_key=settings.effective_api_key,
         temperature=settings.temperature,
         max_tokens=settings.max_tokens,
+        reasoning_effort=settings.reasoning_effort,
     )
 
 
@@ -60,7 +61,8 @@ def langchain_preflight(settings: Settings, timeout: float = 30.0) -> str:
         model=settings.model,
         base_url=settings.base_url or None,
         api_key=settings.effective_api_key,
-        temperature=0,
+        temperature=settings.temperature,
+        reasoning_effort=settings.reasoning_effort,
         timeout=timeout,
         max_retries=0,
     )

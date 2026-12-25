@@ -37,7 +37,8 @@ class Settings:
     base_url: str = field(default_factory=lambda: _env("LLM_BASE_URL", ""))
     # Clé facultative : LLM_API_KEY prioritaire, sinon OPENAI_API_KEY (à ajouter plus tard si besoin).
     api_key: str = field(default_factory=lambda: _env("LLM_API_KEY", "") or _env("OPENAI_API_KEY", ""))
-    temperature: float = field(default_factory=lambda: float(_env("LLM_TEMPERATURE", "0.2") or 0.2))
+    temperature: float = field(default_factory=lambda: float(_env("LLM_TEMPERATURE", "1") or 1))
+    reasoning_effort: str = field(default_factory=lambda: (_env("LLM_REASONING_EFFORT", "high") or "high").lower())
     max_tokens: int = field(default_factory=lambda: int(_env("LLM_MAX_TOKENS", "4096") or 4096))
     max_cycles: int = field(default_factory=lambda: int(_env("TEAM_MAX_CYCLES", "40") or 40))
     max_retries: int = field(default_factory=lambda: int(_env("LLM_MAX_RETRIES", "2") or 2))
@@ -65,6 +66,8 @@ class Settings:
         self.base_url = self.base_url.rstrip("/")
         if self.mode not in MODE_PRESETS:
             self.mode = "atelier"
+        if self.reasoning_effort not in ("none", "minimal", "low", "medium", "high", "xhigh"):
+            self.reasoning_effort = "high"
 
     def with_mode(self, mode: str | None = None) -> "Settings":
         """Retourne une copie des réglages avec le préréglage du mode choisi (cockpit|atelier|amiral)."""
@@ -95,6 +98,7 @@ class Settings:
         return {
             "model": self.model,
             "provider": self.provider,
+            "reasoning_effort": self.reasoning_effort,
             "base_url": self.base_url or "(endpoint OpenAI par défaut)",
             "project_dir": str(self.project_dir),
             "max_cycles": self.max_cycles,

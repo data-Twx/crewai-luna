@@ -104,7 +104,7 @@ Règles de résolution :
 
 Pour un serveur compatible OpenAI local (vLLM, Ollama, LiteLLM, etc.) qui sert `gpt-6-luna`, `LLM_BASE_URL=http://127.0.0.1:11434/v1` et aucune clé suffisent.
 
-Autres réglages : `TEAM_MAX_CYCLES=40`, `TEAM_COMMAND_TIMEOUT=120`, `TEAM_CYCLE_PAUSE=0.5`, `TEAM_MAX_FILE_CHARS=60000`, `LLM_TEMPERATURE=0.2`, `LLM_MAX_TOKENS=4096`, `LLM_MAX_RETRIES=2`, `DASHBOARD_HOST=127.0.0.1`, `DASHBOARD_PORT=8787`.
+Autres réglages : `TEAM_MAX_CYCLES=40`, `TEAM_COMMAND_TIMEOUT=120`, `TEAM_CYCLE_PAUSE=0.5`, `TEAM_MAX_FILE_CHARS=60000`, `LLM_TEMPERATURE=1` (gpt-6-luna n'accepte que 1), `LLM_REASONING_EFFORT=high`, `LLM_MAX_TOKENS=4096`, `LLM_MAX_RETRIES=2`, `DASHBOARD_HOST=127.0.0.1`, `DASHBOARD_PORT=8787`.
 
 ### Mémoire partagée (activée par défaut)
 ```dotenv
