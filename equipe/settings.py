@@ -40,6 +40,10 @@ class Settings:
     memory_db: Path = field(default_factory=lambda: Path(os.environ.get("MEMOIRE_DB") or _env("TEAM_MEMORY_DB", "") or (Path.home() / ".local" / "share" / "opencode" / "memoire_partagee.db")).expanduser())
     memory_context_chars: int = field(default_factory=lambda: int(_env("TEAM_MEMORY_CONTEXT_CHARS", "2400") or 2400))
     memory_limit: int = field(default_factory=lambda: int(_env("TEAM_MEMORY_LIMIT", "8") or 8))
+    # Git automatique (branche par mission + commit par tranche acceptée)
+    git_enabled: bool = field(default_factory=lambda: _env("TEAM_GIT_ENABLED", "true").lower() not in ("0", "false", "no", "non", "off"))
+    git_auto_branch: bool = field(default_factory=lambda: _env("TEAM_GIT_AUTO_BRANCH", "true").lower() not in ("0", "false", "no", "non", "off"))
+    git_auto_commit: bool = field(default_factory=lambda: _env("TEAM_GIT_AUTO_COMMIT", "true").lower() not in ("0", "false", "no", "non", "off"))
     dry_run: bool = False
 
     def __post_init__(self) -> None:
@@ -77,4 +81,7 @@ class Settings:
             "source_cle": "LLM_API_KEY" if _env("LLM_API_KEY") else ("OPENAI_API_KEY" if _env("OPENAI_API_KEY") else "aucune"),
             "memoire_activee": bool(self.memory_enabled),
             "memoire_db": str(self.memory_db) if self.memory_enabled else "",
+            "git_actif": bool(self.git_enabled),
+            "git_auto_branche": bool(self.git_auto_branch),
+            "git_auto_commit": bool(self.git_auto_commit),
         }

@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Luna Shell — terminal du projet</title>
+<link rel="stylesheet" href="/vendor/xterm.css">
+<style>
+  :root{--bg:#05070f;--panel:#0e1428;--line:rgba(140,160,255,.2);--text:#e8edff;--muted:#8c97ba;--dim:#5d688a;--mint:#62f0c5;--violet:#9a8cff;--amber:#ffcf6b;--red:#ff6b7a;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;--sans:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  *{box-sizing:border-box} html,body{height:100%;margin:0}
+  body{background:radial-gradient(circle at 12% -10%,rgba(98,240,197,.12),transparent 40%),radial-gradient(circle at 90% 0%,rgba(154,140,255,.14),transparent 42%),var(--bg);color:var(--text);font-family:var(--sans);display:flex;flex-direction:column;overflow:hidden}
+  header{display:flex;align-items:center;gap:12px;padding:11px 16px;border-bottom:1px solid var(--line);background:rgba(7,10,20,.85);flex-wrap:wrap}
+  .mark{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;background:linear-gradient(145deg,rgba(98,240,197,.22),rgba(154,140,255,.22));border:1px solid rgba(140,160,255,.32);color:var(--mint);font-size:15px}
+  .title{font-weight:800;letter-spacing:.13em;font-size:13px}.title span{color:var(--mint)}
+  .sub{font-family:var(--mono);font-size:10px;color:var(--dim);margin-top:2px;overflow-wrap:anywhere}
+  .chip{font-family:var(--mono);font-size:10.5px;padding:4px 9px;border-radius:999px;border:1px solid var(--line);background:rgba(20,27,50,.7);color:var(--muted);white-space:nowrap}
+  .chip.mint{color:var(--mint);border-color:rgba(98,240,197,.35);background:rgba(98,240,197,.08)}
+  .chip.amber{color:var(--amber);border-color:rgba(255,207,107,.35);background:rgba(255,207,107,.08)}
+  .chip.red{color:var(--red);border-color:rgba(255,107,122,.35);background:rgba(255,107,122,.08)}
+  .spacer{flex:1}
+  button{cursor:pointer;border:1px solid rgba(140,160,255,.3);background:rgba(22,30,58,.8);color:var(--text);border-radius:8px;padding:5px 9px;font-family:var(--mono);font-size:10.5px;transition:.15s}
+  button:hover{border-color:var(--mint);color:var(--mint)}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  .quickbar{display:flex;gap:7px;flex-wrap:wrap;padding:9px 16px;border-bottom:1px solid var(--line);background:rgba(8,12,24,.7);align-items:center}
+  .quickbar .lbl{font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;color:var(--dim);text-transform:uppercase;margin-right:2px}
+  #terminalWrap{flex:1;min-height:0;padding:10px 12px 12px;background:#05070f}
+  #terminal{width:100%;height:100%}
+  #terminal .xterm{height:100%}
+  footer{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:6px 16px;border-top:1px solid var(--line);font-family:var(--mono);font-size:9.5px;color:var(--dim);background:rgba(7,10,20,.85)}
+  .offline{position:fixed;top:58px;left:50%;transform:translateX(-50%);z-index:10;padding:7px 14px;border-radius:99px;background:rgba(60,14,24,.95);border:1px solid rgba(255,107,122,.5);color:#ffd9dd;font-size:11.5px;display:none}
+</style>
+</head>
+<body>
+<header>
+  <div class="mark">⌘</div>
+  <div style="min-width:0">
+    <div class="title">LUNA <span>SHELL</span></div>
+    <div class="sub" id="projectPath">—</div>
+  </div>
+  <span class="chip mint" id="statusChip">● connexion…</span>
+  <div class="spacer"></div>
+  <button type="button" id="reconnectBtn" title="Relancer une session shell">↻ Reconnecter</button>
+  <button type="button" id="closeBtn" title="Fermer cette fenêtre">✕ Fermer</button>
+</header>
+<div class="quickbar">
+  <span class="lbl">Raccourcis</span>
+  <button type="button" data-cmd="pwd">pwd</button>
+  <button type="button" data-cmd="ls -la">ls -la</button>
+  <button type="button" data-cmd="git status --short --branch">git status</button>
+  <button type="button" data-cmd="git log --oneline --decorate -8">git log -8</button>
+  <button type="button" data-cmd="git branch -a">git branch -a</button>
+  <button type="button" data-cmd="clear">clear</button>
+  <span class="spacer"></span>
+  <span class="chip" id="cwdChip">dossier projet</span>
+</div>
+<div id="terminalWrap"><div id="terminal"></div></div>
+<div class="offline" id="offlineNote">Connexion au shell perdue — clique sur « Reconnecter ».</div>
+<footer>
+  <span>Shell réel dans le dossier du projet (PTY bash) — les commandes lancées ici ne sont pas filtrées par le runner.</span>
+  <span>Astuce : quitte avec <b>exit</b> ou ferme la fenêtre pour tuer la session.</span>
+</footer>
+<script src="/vendor/xterm.js"></script>
+<script src="/vendor/addon-fit.js"></script>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  let term = null, fit = null, ws = null, ro = null, dead = false;
+
+  function setStatus(text, cls) { const el = $('statusChip'); el.textContent = text; el.className = 'chip ' + (cls || ''); }
+
+  function sendResize() {
+    if (!term) return;
+    try { fit.fit(); } catch(e) {}
+    if (ws && ws.readyState === 1) { try { ws.send(JSON.stringify({type:'resize', cols: term.cols, rows: term.rows})); } catch(e) {} }
+  }
+
+  function connect() {
+    if (ws) { try { ws._closing = true; ws.close(); } catch(e) {} }
+    if (ro) { try { ro.disconnect(); } catch(e) {} }
+    if (term) { try { term.dispose(); } catch(e) {} }
+    dead = false;
+    $('offlineNote').style.display = 'none';
+    setStatus('● connexion…', 'amber');
+    const container = $('terminal'); container.innerHTML = '';
+    term = new Terminal({
+      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace',
+      fontSize: 13, lineHeight: 1.18, cursorBlink: true, scrollback: 5000, allowProposedApi: true,
+      theme: { background:'#05070f', foreground:'#e8edff', cursor:'#62f0c5', cursorAccent:'#05070f', selectionBackground:'rgba(98,240,197,.25)',
+        black:'#0b1020', red:'#ff6b7a', green:'#62f0c5', yellow:'#ffcf6b', blue:'#63c8ff', magenta:'#9a8cff', cyan:'#63c8ff', white:'#e8edff',
+        brightBlack:'#5d688a', brightRed:'#ff8c99', brightGreen:'#8ff7d8', brightYellow:'#ffe29c', brightBlue:'#8ed8ff', brightMagenta:'#bdb2ff', brightCyan:'#8ed8ff', brightWhite:'#ffffff' }
+    });
+    fit = new FitAddon.FitAddon(); term.loadAddon(fit); term.open(container);
+    $('projectPath').textContent = 'Projet : ' + (window.__projectPath || location.origin);
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    ws = new WebSocket(`${proto}//${location.host}/ws/shell`);
+    ws.binaryType = 'arraybuffer';
+    ws.onopen = () => { setStatus('● connecté', 'mint'); sendResize(); setTimeout(sendResize, 150); setTimeout(() => term.focus(), 80); };
+    ws.onmessage = (ev) => { if (ev.data instanceof ArrayBuffer) term.write(new Uint8Array(ev.data)); else if (typeof ev.data === 'string') term.write(ev.data); };
+    ws.onclose = (ev) => {
+      if (ws && ws._closing) return;
+      setStatus('session terminée', 'amber'); $('offlineNote').style.display = 'block';
+      if (term) term.write('\r\n\x1b[33m[session shell terminée' + (ev.reason ? ' — ' + ev.reason : '') + ']\x1b[0m\r\n');
+    };
+    ws.onerror = () => { setStatus('erreur', 'red'); $('offlineNote').style.display = 'block'; };
+    term.onData((data) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({type:'input', data})); });
+    container.onclick = () => term.focus();
+    if (window.ResizeObserver) { ro = new ResizeObserver(() => sendResize()); ro.observe(container); }
+  }
+
+  function runQuick(cmd) {
+    if (!ws || ws.readyState !== 1 || !term) return;
+    term.focus();
+    ws.send(JSON.stringify({type:'input', data: cmd + '\r'}));
+  }
+
+  document.querySelectorAll('.quickbar button[data-cmd]').forEach(b => b.addEventListener('click', () => runQuick(b.dataset.cmd)));
+  $('reconnectBtn').addEventListener('click', connect);
+  $('closeBtn').addEventListener('click', () => { try { if (ws && ws.readyState === 1) ws.send(JSON.stringify({type:'close'})); } catch(e) {} window.close(); setTimeout(() => { try { window.close(); } catch(e) {} }, 150); });
+  window.addEventListener('resize', () => { if (fit && term) { try { fit.fit(); } catch(e) {} if (ws && ws.readyState === 1) { try { ws.send(JSON.stringify({type:'resize', cols: term.cols, rows: term.rows})); } catch(e) {} } } });
+  fetch('/api/health', {cache:'no-store'}).then(r => r.json()).then(d => { window.__projectPath = d.project || ''; $('projectPath').textContent = 'Projet : ' + (d.project || '—'); $('cwdChip').textContent = d.project || 'dossier projet'; }).catch(() => {});
+  connect();
+})();
+</script>
+</body>
+</html>

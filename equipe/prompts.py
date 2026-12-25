@@ -31,6 +31,7 @@ COORDINATOR_SCHEMA = {
     "taches_a_annuler": ["T-XXXX"],
     "reassignations": [{"task_id": "T-XXXX", "assigne_a": "agentCodage1 | agentCodage2"}],
     "memoires": [{"content": "fait durable concis (décision, convention, contrat, piège, recette de test)", "summary": "résumé court", "tags": ["tag1", "tag2"], "kind": "decision|convention|interface|test|piege|note", "importance": 3, "scope": "project|global"}],
+    "reponse_humain": "réponse courte à apporter dans le chat humain (vide si aucun message humain)",
     "terminer_mission": False,
     "note": "note interne facultative",
 }
@@ -52,7 +53,8 @@ def _truncate(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit] + "\n…[tronqué]"
 
 
-def coordinator_description(store: EquipeStore, settings: Settings, cycle: int, memoire: str = "") -> str:
+def coordinator_description(store: EquipeStore, settings: Settings, cycle: int, memoire: str = "",
+                            consignes_humaines: str = "") -> str:
     etat = store.read_etat()
     mission = _truncate(store.read_mission_text(), 3500)
     tasks = store.list_tasks()
@@ -111,6 +113,9 @@ Tu ne codes JAMAIS. Tu découpes, assignes, relis et valides. Réponds UNIQUEMEN
 ## NOUVEAUX MESSAGES REÇUS DES CODEURS
 {msg_text}
 
+## CONSIGNES HUMAINES PRIORITAIRES (à appliquer impérativement ; réponds-y brièvement dans `reponse_humain`)
+{consignes_humaines or "(aucune consigne humaine en attente)"}
+
 ## DERNIERS ÉVÉNEMENTS
 {journal_text}
 
@@ -126,6 +131,7 @@ Tu ne codes JAMAIS. Tu découpes, assignes, relis et valides. Réponds UNIQUEMEN
 9. **Sécurité** : aucune donnée réelle, aucun secret, aucune commande destructive ; ne demande jamais de clé API.
 10. Si aucun travail n'est nécessaire et que la mission n'est pas finie, explique-le dans `note` sans créer de tâche inutile.
 11. **Mémoire durable** : dans `memoires` (0 à 3 entrées par cycle, concises, JAMAIS de secret), enregistre uniquement les faits réutilisables par de futures sessions : décisions d'architecture, conventions, contrats/interfaces, pièges rencontrés, recettes de test fiables. N'y mets pas l'avancement des tâches ni des logs (cela reste dans `.equipe/`). Si une mémoire existante est obsolète, enregistre la correction et précise dans `note` qu'il faut l'oublier.
+12. **Consignes humaines** : si des consignes humaines sont présentes ci-dessus, applique-les en priorité (nouvelle tâche, révision, annulation, changement de méthode) et mets une réponse courte dans `reponse_humain` (1–3 phrases). Sans consigne humaine, laisse `reponse_humain` vide.
 
 ## FORMAT DE SORTIE (JSON strict, mêmes clés)
 {json.dumps(COORDINATOR_SCHEMA, ensure_ascii=False, indent=2)}

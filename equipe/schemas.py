@@ -70,6 +70,7 @@ class CoordinatorDecision(BaseModel):
     taches_a_annuler: list[str] = Field(default_factory=list)
     reassignations: list[ReassignDecision] = Field(default_factory=list)
     memoires: list[MemoryNote] = Field(default_factory=list)
+    reponse_humain: str = ""
     terminer_mission: bool = False
     note: str = ""
 
@@ -105,12 +106,15 @@ class RunState(BaseModel):
     started_utc: str = ""
     updated_utc: str = ""
     pid: int = 0
+    paused: bool = False
     exit_reason: str = ""
     last_error: str = ""
     last_action: str = ""
     memory_enabled: bool = False
     memory_context_chars: int = 0
     memory_last_ref: str = ""
+    git_branch: str = ""
+    git_last_commit: str = ""
 
 
 def _as_list(value: Any) -> list:

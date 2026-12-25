@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from .demo_brain import demo_coder, demo_coordinator
+from .git_tools import commit_task_files, ensure_mission_branch, git_status
 from .memory_store import MemoryStore
 from .schemas import (
     CoderResult,
@@ -208,12 +209,45 @@ class TeamRunner:
             self.store.append_journal("coordinateur", "memoire-erreur", f"écriture : {type(exc).__name__}: {str(exc)[:160]}")
             return ""
 
+    def _consignes_en_attente(self) -> tuple[str, int]:
+        try:
+            msgs, total = self.store.pending_human_chat()
+        except Exception:
+            return "", 0
+        if not msgs:
+            return "", total
+        text = "\n".join(f"- [{m.get('ts', '')}] humain : {str(m.get('text', ''))[:1000]}" for m in msgs[-10:])
+        return text, total
+
+    def wait_if_paused(self) -> None:
+        """Pause coopérative : tant que `.equipe/PAUSE` existe, le runner attend (sans tuer le process)."""
+        pause_path = self.store.path("PAUSE")
+        if not pause_path.exists():
+            return
+        previous_phase = self.store.read_etat().get("phase", "EXECUTION")
+        self.save_state(paused=True, last_action="Pause — en attente de consignes humaines")
+        self.store.append_journal("coordinateur", "pause", "Pause demandée — en attente de consignes/reprise")
+        try:
+            self.store.update_etat(phase="PAUSE")
+        except Exception:
+            pass
+        while pause_path.exists() and not self.stop_requested():
+            time.sleep(0.4)
+        self.save_state(paused=False)
+        if self.stop_requested():
+            return
+        self.store.append_journal("coordinateur", "reprise", "Reprise après pause")
+        try:
+            self.store.update_etat(phase=previous_phase if previous_phase != "PAUSE" else "EXECUTION")
+        except Exception:
+            pass
+
     # ------------------------------------------------------------------ LLM wrappers
-    def _call_coordinator(self, cycle: int) -> CoordinatorDecision:
+    def _call_coordinator(self, cycle: int, consignes_humaines: str = "") -> CoordinatorDecision:
         if self.demo:
             return demo_coordinator(self.store)
         from .crew import run_coordinator
-        return run_coordinator(self.settings, self.store, cycle, memoire=self.memory_block)
+        return run_coordinator(self.settings, self.store, cycle, memoire=self.memory_block, consignes_humaines=consignes_humaines)
 
     def _call_coder(self, task: TaskSheet, agent: str, attempt: int, feedback: str) -> CoderResult:
         if self.demo:
@@ -261,6 +295,15 @@ class TeamRunner:
                 store.append_journal("coordinateur", "review-ok", f"{task.id} acceptée — {review.commentaire[:200]}")
                 store.send_message("coordinateur", task.assigne_a, "revue", task.id,
                                    f"{task.id} acceptée. {review.commentaire}".strip())
+                if self.settings.git_enabled and self.settings.git_auto_commit:
+                    files = rt.get("fichiers") or []
+                    commit = commit_task_files(self.store.project_dir, files, f"{task.id} — {task.titre}")
+                    if commit.get("ok"):
+                        self.state.git_last_commit = commit.get("sha", "")
+                        store.append_journal("coordinateur", "git-commit",
+                                             f"{task.id} → commit {commit.get('sha')} ({len(commit.get('files', []))} fichier(s))")
+                    elif not commit.get("skipped"):
+                        store.append_journal("coordinateur", "git-erreur", f"{task.id} : {str(commit.get('output', ''))[:200]}")
             else:
                 reason = review.commentaire
                 if review.decision == "acceptee":
@@ -372,6 +415,10 @@ class TeamRunner:
         for note in decision.memoires[:5]:
             self._save_memory(note.content, summary=note.summary, tags=note.tags, kind=note.kind,
                               importance=note.importance, scope=note.scope)
+
+        # 5 ter. Réponse du coordinateur au chat humain
+        if (decision.reponse_humain or "").strip():
+            store.add_chat("coordinateur", decision.reponse_humain.strip())
 
         # 6. État / note
         if decision.objectif_court:
@@ -560,6 +607,7 @@ class TeamRunner:
         all_results = command_results + [test_res]
         rt["test"] = test_res
         rt["violations"] = []
+        rt["fichiers"] = written
         store.write_runtime(task.id, rt)
 
         limites = result.limites or ""
@@ -668,6 +716,12 @@ class TeamRunner:
         if memory_ref:
             lines += ["", "## Mémoire partagée", "",
                       f"- Bilan enregistré dans la mémoire partagée : `{memory_ref}` (base `{self.settings.memory_db}`)."]
+        if self.settings.git_enabled:
+            gs = git_status(self.settings.project_dir)
+            if gs.get("is_repo"):
+                last_sha = (gs.get("commits") or [{}])[0].get("sha", "—")
+                lines += ["", "## Git", "",
+                          f"- Branche : `{gs.get('branch', '')}` · dernier commit : `{last_sha}` · modifications non commitées : {len(gs.get('changed', []))}"]
         store.path("RAPPORT_FINAL.md").write_text("\n".join(lines), encoding="utf-8")
         store.append_journal("coordinateur", "fin", f"Mission TERMINEE — {counts.get('done', 0)} tâche(s) terminée(s)")
         etat = store.read_etat()
@@ -677,7 +731,7 @@ class TeamRunner:
         etat = store.read_etat()
         etat.update({"mission": "TERMINEE", "phase": "TERMINEE", "coordinateur": "termine"})
         store.write_etat(etat)
-        self.save_state(running=False, exit_reason="terminee", last_action="Mission terminée")
+        self.save_state(running=False, paused=False, exit_reason="terminee", last_action="Mission terminée")
 
     def stop_mission(self, raison: str = "Arrêt demandé par l'utilisateur") -> None:
         store = self.store
@@ -686,6 +740,10 @@ class TeamRunner:
         except FileNotFoundError:
             pass
         store.append_journal("coordinateur", "arret", raison)
+        try:
+            self.store.path("PAUSE").unlink()
+        except FileNotFoundError:
+            pass
         for agent in AGENTS:
             store.send_message("coordinateur", agent, "fin", "MISSION", f"Arrêt de la mission : {raison}. Termine proprement ton tour.")
         etat = store.read_etat()
@@ -695,10 +753,14 @@ class TeamRunner:
         etat = store.read_etat()
         etat.update({"mission": "ANNULEE", "phase": "ANNULEE", "coordinateur": "inactif"})
         store.write_etat(etat)
-        self.save_state(running=False, exit_reason="stop", last_action=raison)
+        self.save_state(running=False, paused=False, exit_reason="stop", last_action=raison)
 
     def block_mission(self, raison: str, detail: str = "", exit_reason: str = "bloquee") -> None:
         store = self.store
+        try:
+            store.path("PAUSE").unlink()
+        except FileNotFoundError:
+            pass
         store.path("BLOCAGE.md").write_text(
             f"# Blocage externe\n\n- Statut : BLOCAGE ACTIF\n- Date UTC : {now_utc()}\n- Raison : {raison}\n\n"
             f"## Détail\n{detail[:3000] or '(aucun)'}\n\n## Suite\nCorriger la cause puis relancer la mission (elle reprendra).\n",
@@ -722,7 +784,7 @@ class TeamRunner:
         etat = store.read_etat()
         etat.update({"mission": "BLOQUEE", "phase": "BLOQUEE", "coordinateur": "bloque"})
         store.write_etat(etat)
-        self.save_state(running=False, exit_reason=exit_reason, last_action=raison, last_error=detail[:1000])
+        self.save_state(running=False, paused=False, exit_reason=exit_reason, last_action=raison, last_error=detail[:1000])
 
     # ------------------------------------------------------------------ run
     def run(self, mission: str | None = None, fresh: bool = False, mission_file: str | None = None) -> int:
@@ -738,8 +800,20 @@ class TeamRunner:
             return 0
         if self.stop_path.exists():
             self.stop_path.unlink()
+        try:
+            store.path("PAUSE").unlink()
+        except FileNotFoundError:
+            pass
         self.recover_previous_run()
         self.memory_block = self.load_memory_context()
+        if self.settings.git_enabled:
+            gi = ensure_mission_branch(store.project_dir, store.mission_title(), fresh=fresh)
+            if gi.get("ok"):
+                self.state.git_branch = gi.get("branch", "")
+                store.append_journal("coordinateur", "git",
+                                     f"Branche {gi.get('branch') or '?'} ({'créée' if gi.get('created') else 'réutilisée'})")
+            else:
+                store.append_journal("coordinateur", "git-erreur", str(gi.get("output", ""))[:220])
         etat = store.read_etat()
         etat.update({"mission": "EN_COURS", "coordinateur": "actif"})
         store.write_etat(etat)
@@ -749,21 +823,32 @@ class TeamRunner:
         self.state.max_cycles = self.settings.max_cycles
         self.state.memory_enabled = bool(self.settings.memory_enabled)
         self.state.memory_context_chars = len(self.memory_block or "")
-        self.save_state(running=True, exit_reason="", last_error="", last_action="Initialisation")
+        self.save_state(running=True, paused=False, exit_reason="", last_error="", last_action="Initialisation")
 
         try:
             for cycle in range(self.settings.max_cycles):
                 self.state.cycle = cycle + 1
                 self.save_state(cycle=self.state.cycle, running=True, last_action=f"Cycle {cycle + 1} — consultation du coordinateur")
+                self.wait_if_paused()
                 if self.stop_requested():
                     self.stop_mission()
                     return 0
-                decision = self._call_coordinator(cycle)
+                consignes_text, total_humains = self._consignes_en_attente()
+                if consignes_text:
+                    self.save_state(last_action=f"Cycle {cycle + 1} — consignes humaines en cours d'analyse")
+                decision = self._call_coordinator(cycle, consignes_text)
+                if consignes_text:
+                    store.mark_human_chat_seen(total_humains)
+                    store.append_journal("coordinateur", "consignes-humaines", f"{consignes_text.count(chr(10)) + 1} message(s) humain(s) traité(s)")
                 self.apply_coordinator_decision(decision)
                 store.refresh_views()
                 etat = store.read_etat()
                 if etat.get("mission") == "TERMINEE":
                     return 0
+                if self.stop_requested():
+                    self.stop_mission()
+                    return 0
+                self.wait_if_paused()
                 if self.stop_requested():
                     self.stop_mission()
                     return 0

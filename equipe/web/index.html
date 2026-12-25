@@ -191,6 +191,38 @@
   .nano-terminal{width:100%;height:min(60vh,560px);min-height:320px;background:#05070f;border:1px solid var(--line-bright);border-radius:10px;padding:8px;overflow:hidden}
   .nano-terminal .xterm{height:100%}
   .nano-foot{margin-top:8px;font-family:var(--mono);font-size:10px;color:var(--dim);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .workspace-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(280px,.85fr);gap:16px}
+  .workspace-grid .panel{padding:16px 18px;min-width:0}
+  .git-actions{display:flex;gap:6px;flex-wrap:wrap}
+  .git-row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:9px;align-items:center}
+  .git-row input,.git-row select{background:rgba(5,8,17,.85);border:1px solid var(--line-bright);border-radius:9px;color:var(--text);padding:7px 9px;font-family:var(--mono);font-size:11px;outline:none;min-width:150px}
+  .git-row input{flex:1;min-width:190px}
+  .git-row input:focus,.git-row select:focus{border-color:var(--mint);box-shadow:0 0 0 3px rgba(98,240,197,.1)}
+  .git-columns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+  .git-sub{font-family:var(--mono);font-size:9.5px;letter-spacing:.12em;color:var(--dim);text-transform:uppercase;margin:4px 0 5px}
+  .git-list{display:flex;flex-direction:column;gap:4px;max-height:150px;overflow:auto;padding-right:2px}
+  .gitchg,.commit,.branchlink{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:10.5px;padding:4px 7px;border-radius:7px;background:rgba(10,15,30,.55);border:1px solid var(--line);color:var(--muted);overflow-wrap:anywhere}
+  .gitchg .gitst{color:var(--amber);flex:0 0 auto;font-weight:700}
+  .commit,.branchlink{cursor:pointer;text-align:left;width:100%;background:rgba(10,15,30,.55);transition:.15s}
+  .commit:hover,.branchlink:hover{border-color:var(--mint);color:var(--text)}
+  .commit .csha{color:var(--mint);flex:0 0 auto}
+  .commit .csubj{flex:1}
+  .commit .cdate{color:var(--dim);font-size:9px;flex:0 0 auto}
+  .branchlink.current{border-color:rgba(98,240,197,.4);color:var(--mint);cursor:default}
+  .branchlink .bsha{color:var(--dim);font-size:9px}
+  .diffbox{display:none;margin:10px 0 0;background:rgba(4,7,15,.8);border:1px solid var(--line);border-radius:10px;padding:10px;max-height:260px;overflow:auto;font-family:var(--mono);font-size:10.5px;line-height:1.5;white-space:pre;color:var(--muted)}
+  .diffbox .dp{color:#7df5c8}.diffbox .dm{color:#ff8c99}.diffbox .dh{color:#9a8cff}.diffbox .df{color:#8c97ba;font-weight:700}
+  .git-foot{font-family:var(--mono);font-size:10px;color:var(--dim);margin-top:8px;overflow-wrap:anywhere}
+  .chat-thread{display:flex;flex-direction:column;gap:8px;max-height:270px;overflow:auto;padding:4px 2px 6px}
+  .chat-msg{max-width:92%;padding:8px 10px;border-radius:11px;font-size:12.2px;line-height:1.42;overflow-wrap:anywhere;white-space:pre-wrap}
+  .chat-msg.human{align-self:flex-end;background:rgba(99,200,255,.12);border:1px solid rgba(99,200,255,.3);color:#dff3ff;border-bottom-right-radius:3px}
+  .chat-msg.coordinateur{align-self:flex-start;background:rgba(154,140,255,.11);border:1px solid rgba(154,140,255,.28);color:#ece8ff;border-bottom-left-radius:3px}
+  .chat-msg .cmeta{display:block;font-family:var(--mono);font-size:9px;color:var(--dim);margin-bottom:3px;letter-spacing:.04em;text-transform:uppercase}
+  .chat-input-row{display:flex;gap:8px;margin-top:8px}
+  .chat-input-row input{flex:1;min-width:0;background:rgba(5,8,17,.85);border:1px solid var(--line-bright);border-radius:9px;color:var(--text);padding:9px 10px;font-size:12px;outline:none}
+  .chat-input-row input:focus{border-color:var(--mint);box-shadow:0 0 0 3px rgba(98,240,197,.1)}
+  .chat-hint{font-family:var(--mono);font-size:9.5px;color:var(--dim);margin-top:7px;line-height:1.5}
+  @media(max-width:1150px){.workspace-grid{grid-template-columns:1fr}.git-columns{grid-template-columns:1fr}}
   @media(max-width:1150px){.agents{grid-template-columns:1fr}.hero{grid-template-columns:1fr}.bottom-grid{grid-template-columns:1fr}}
   @media(max-width:760px){.wrap{padding:0 12px 34px}.topbar{padding:12px;flex-wrap:wrap}.topchips{order:3;margin-left:0}.clock{display:none}.kanban{grid-template-columns:repeat(5,210px)}}
   ::-webkit-scrollbar{width:8px;height:8px} ::-webkit-scrollbar-thumb{background:rgba(140,160,255,.22);border-radius:99px} ::-webkit-scrollbar-track{background:transparent}
@@ -214,6 +246,8 @@
   <div class="spacer"></div>
   <div class="clock" id="clock">--:--:--</div>
   <button class="btn primary" id="newMissionBtn">＋ Nouvelle mission</button>
+  <button class="btn" id="pauseBtn" disabled>⏸ Pause</button>
+  <button class="btn" id="shellBtn" title="Ouvrir le terminal du projet dans une seconde fenêtre">🖥 Terminal ↗</button>
   <button class="btn danger" id="stopBtn" disabled>■ Arrêter</button>
 </header>
 
@@ -253,6 +287,50 @@
       <div class="legend"><span>● ≤ 30 min</span><span>● ≤ 5 fichiers</span><span>● fichier unique par tranche</span><span>● tests relancés par le coordinateur</span></div>
     </div>
     <div class="kanban" id="kanban"></div>
+  </section>
+
+  <section class="workspace-grid">
+    <article class="panel git-panel">
+      <div class="panel-head" style="padding:0 0 10px">
+        <h2>Git <span class="chip" id="gitBranch">—</span> <span class="chip" id="gitStateChip">hors dépôt</span></h2>
+        <div class="git-actions">
+          <button class="btn" id="gitInitBtn" type="button">Initialiser Git</button>
+          <button class="btn" id="gitDiffBtn" type="button">Voir le diff</button>
+          <button class="btn" id="gitRefreshBtn" type="button" title="Rafraîchir l'état Git">↻</button>
+        </div>
+      </div>
+      <div class="git-row">
+        <input id="gitCommitMsg" placeholder="Message de commit manuel…" autocomplete="off">
+        <button class="btn" id="gitCommitBtn" type="button">Commit</button>
+        <button class="btn" id="gitRevertBtn" type="button" title="Annuler le dernier commit sans réécrire l'historique">↩ Annuler dernier commit</button>
+        <button class="btn" id="gitPushBtn" type="button">⇧ Push…</button>
+      </div>
+      <div class="git-row">
+        <input id="gitBranchName" placeholder="Nouvelle branche (ex. feature/ui)" autocomplete="off">
+        <button class="btn" id="gitBranchBtn" type="button">＋ Créer branche</button>
+        <select id="gitMergeSelect" title="Branche à fusionner dans la branche courante"></select>
+        <button class="btn" id="gitMergeBtn" type="button">Fusionner</button>
+      </div>
+      <div class="git-columns">
+        <div><div class="git-sub">Modifications</div><div class="git-list" id="gitChanged"></div></div>
+        <div><div class="git-sub">Branches</div><div class="git-list" id="gitBranches"></div></div>
+        <div><div class="git-sub">Commits</div><div class="git-list" id="gitCommits"></div></div>
+      </div>
+      <pre class="diffbox" id="gitDiffBox"></pre>
+      <div class="git-foot" id="gitFooter">—</div>
+    </article>
+    <article class="panel chat-panel">
+      <div class="panel-head" style="padding:0 0 8px">
+        <h2>Coordinateur — chat humain</h2>
+        <span class="chip" id="pauseChip">actif</span>
+      </div>
+      <div class="chat-thread" id="chatThread"><div class="empty">Aucun message — pose une consigne au coordinateur (⏸ Pause recommandée pour préparer plusieurs messages).</div></div>
+      <div class="chat-input-row">
+        <input id="chatInput" placeholder="Écrire au coordinateur… (ex. Utilise pytest, pas unittest)" autocomplete="off">
+        <button class="btn primary" id="chatSendBtn" type="button">Envoyer</button>
+      </div>
+      <div class="chat-hint">Tes consignes sont transmises au coordinateur au prochain cycle. Avec « ⏸ Pause », le runner suspend entre deux étapes pour que tu prépares tes messages ; « ▶ Reprendre » relance.</div>
+    </article>
   </section>
 
   <section class="panel files-panel">
@@ -356,6 +434,7 @@
   const $ = (id) => document.getElementById(id);
   let lastState = null, lastRunStatus = null, modalOpen = false, pollTimer = null, launching = false, projectModalOpen = false, currentBrowse = null;
   let lastFiles = [], nanoOpen = false, nanoWs = null, nanoTerm = null, nanoFit = null, nanoResizeObs = null, nanoPath = '';
+  let lastGit = null, gitDiffOpen = false, lastMergeKey = '';
 
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fmtTime = (utc) => { try { const d = new Date(utc); if (isNaN(d)) return '—'; return d.toLocaleTimeString('fr-FR', {hour12:false}); } catch(e){ return '—'; } };
@@ -472,19 +551,30 @@
     $('statReview').textContent = c.review || 0; $('statTodo').textContent = c.todo || 0;
     $('statBlocked').textContent = c.blocked || 0;
     $('statAttempts').textContent = (state.tasks || []).reduce((n,t) => n + (t.tentatives || 0), 0);
-    const running = run?.managed?.running || run?.worker_alive || rs.running;
+    const running = !!(run?.managed?.running || run?.worker_alive || rs.running);
+    const paused = !!state.paused;
     const runLine = $('runStateLine');
-    if (running) runLine.innerHTML = `<span class="pulse-dot"></span>orchestrateur actif${rs.pid ? ' · pid ' + esc(rs.pid) : ''}${rs.last_action ? ' · ' + esc(short(rs.last_action, 70)) : ''}`;
+    if (running && paused) runLine.innerHTML = `<span class="pulse-dot violet"></span>⏸ EN PAUSE — consignes humaines possibles${rs.pid ? ' · pid ' + esc(rs.pid) : ''}`;
+    else if (running) runLine.innerHTML = `<span class="pulse-dot"></span>orchestrateur actif${rs.pid ? ' · pid ' + esc(rs.pid) : ''}${rs.last_action ? ' · ' + esc(short(rs.last_action, 70)) : ''}`;
     else if (rs.exit_reason) runLine.innerHTML = `<span class="pulse-dot idle"></span>dernier run : ${esc(rs.exit_reason)}${rs.last_error ? ' · ' + esc(short(rs.last_error, 70)) : ''}`;
     else runLine.innerHTML = '<span class="pulse-dot idle"></span>orchestrateur au repos';
     $('generatedAt').textContent = state.generated_utc ? 'maj ' + fmtTime(state.generated_utc) : '';
     $('stopBtn').disabled = !running;
+    const pauseBtn = $('pauseBtn');
+    pauseBtn.disabled = !running;
+    pauseBtn.textContent = paused ? '▶ Reprendre' : '⏸ Pause';
+    pauseBtn.classList.toggle('primary', paused);
+    const pauseChip = $('pauseChip');
+    pauseChip.textContent = paused ? '⏸ en pause' : (running ? '● actif' : '○ au repos');
+    pauseChip.className = 'chip ' + (paused ? 'amber' : (running ? 'mint' : ''));
     $('projectBtn').disabled = !!running;
     $('launchProjectBtn').disabled = !!running;
     renderAgents(state.agents || []);
     renderBoard(state.tasks || []);
     renderMessages(state.messages || []);
     renderJournal(state.journal || []);
+    renderChat(state.chat || []);
+    renderFiles(lastFiles || []);
     const logTail = run?.log_tail || '';
     if ($('logTail').textContent !== logTail) $('logTail').textContent = logTail || '—';
   }
@@ -593,19 +683,135 @@
     if (wasOpen && reload) setTimeout(refresh, 250);
   }
 
+  function renderChat(chat){
+    const box = $('chatThread');
+    if (!chat || !chat.length) {
+      box.innerHTML = '<div class="empty">Aucun message — pose une consigne au coordinateur (⏸ Pause recommandée pour préparer plusieurs messages).</div>';
+      return;
+    }
+    const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    box.innerHTML = chat.map(m => {
+      const who = m.from === 'humain' ? 'humain' : 'coordinateur';
+      const label = who === 'humain' ? 'Toi' : 'Coordinateur';
+      return `<div class="chat-msg ${who}"><span class="cmeta">${label} · ${esc(fmtTime(m.ts))}</span>${esc(m.text)}</div>`;
+    }).join('');
+    if (nearBottom) box.scrollTop = box.scrollHeight;
+  }
+
+  function isBusy(){
+    return !!(lastRunStatus?.managed?.running || lastRunStatus?.worker_alive || lastState?.run?.running);
+  }
+
+  function renderGit(g){
+    lastGit = g || {is_repo: false};
+    const isRepo = !!g.is_repo;
+    const busy = isBusy();
+    const branch = $('gitBranch'), stateChip = $('gitStateChip');
+    branch.textContent = isRepo ? ('⎇ ' + (g.branch || '—')) : '⎇ —';
+    stateChip.textContent = isRepo ? (g.clean ? 'propre' : (g.changed.length + ' modification(s)')) : 'hors dépôt';
+    stateChip.className = 'chip ' + (!isRepo ? 'amber' : (g.clean ? 'mint' : 'amber'));
+    $('gitInitBtn').style.display = isRepo ? 'none' : '';
+    $('gitInitBtn').disabled = busy;
+    $('gitCommitBtn').disabled = busy || !isRepo;
+    $('gitRevertBtn').disabled = busy || !isRepo || !g.has_head;
+    $('gitPushBtn').disabled = busy || !isRepo || !(g.remotes || []).length;
+    $('gitBranchBtn').disabled = busy || !isRepo;
+    $('gitMergeBtn').disabled = busy || !isRepo;
+    $('gitDiffBtn').disabled = !isRepo;
+    const changed = g.changed || [];
+    $('gitChanged').innerHTML = changed.length ? changed.map(c => `<div class="gitchg" title="${esc(c.path)}"><span class="gitst">${esc(c.status)}</span><span>${esc(c.path)}</span></div>`).join('') : `<div class="empty" style="border:none">${isRepo ? 'arbre de travail propre' : 'pas de dépôt Git'}</div>`;
+    const branches = g.branches || [];
+    $('gitBranches').innerHTML = branches.length ? branches.map(b => `<button type="button" class="branchlink ${b.current ? 'current' : ''}" data-branch="${esc(b.name)}" ${b.current ? 'title="branche courante"' : 'title="Cliquer pour basculer sur cette branche"'}><span>${b.current ? '●' : '○'}</span><span style="flex:1">${esc(b.name)}</span><span class="bsha">${esc(b.sha || '')}</span></button>`).join('') : '<div class="empty" style="border:none">aucune branche</div>';
+    const others = branches.filter(b => !b.current).map(b => b.name);
+    const mergeSelect = $('gitMergeSelect');
+    const mkey = others.join('|');
+    if (mkey !== lastMergeKey) { lastMergeKey = mkey; mergeSelect.innerHTML = others.length ? others.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('') : '<option value="">(aucune autre branche)</option>'; }
+    mergeSelect.disabled = busy || !isRepo || !others.length;
+    const commits = g.commits || [];
+    $('gitCommits').innerHTML = commits.length ? commits.map(c => `<button type="button" class="commit" data-sha="${esc(c.sha)}" title="Voir le diff de ce commit"><span class="csha">${esc(c.sha)}</span><span class="csubj">${esc(c.subject)}</span><span class="cdate">${esc((c.date || '').slice(5, 10))}</span></button>`).join('') : '<div class="empty" style="border:none">aucun commit</div>';
+    const remotes = (g.remotes || []).map(r => r.name + ' → ' + r.url).join(' · ') || 'aucun remote configuré';
+    $('gitFooter').textContent = isRepo ? ('Remote : ' + remotes + (busy ? ' — opérations manuelles bloquées pendant une mission' : '')) : ('Dépôt non initialisé — clique sur « Initialiser Git » pour activer les commits automatiques par tranche.');
+    if (!isRepo || !commits.length) { $('gitDiffBox').style.display = 'none'; }
+    $('gitDiffBtn').textContent = gitDiffOpen ? 'Masquer le diff' : 'Voir le diff';
+  }
+
+  async function gitAction(action, body, okMsg){
+    try {
+      const r = await fetch('/api/git/' + action, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body || {})});
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.detail || 'Opération Git impossible');
+      if (d.ok === false) { toast(d.output || 'Opération Git impossible', true); return null; }
+      toast(okMsg || d.output || 'OK');
+      await refresh();
+      return d;
+    } catch(e) { toast(String(e.message || e), true); return null; }
+  }
+
+  async function loadGitDiff(commit){
+    gitDiffOpen = true;
+    const box = $('gitDiffBox');
+    box.style.display = 'block';
+    box.textContent = 'Chargement du diff…';
+    $('gitDiffBtn').textContent = 'Masquer le diff';
+    try {
+      const url = '/api/git/diff' + (commit ? '?commit=' + encodeURIComponent(commit) : '');
+      const r = await fetch(url, {cache:'no-store'});
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.ok === false) throw new Error(d.output || d.detail || 'Diff indisponible');
+      const diff = d.diff || '';
+      if (!diff.trim()) { box.innerHTML = '<span class="df">Aucune modification à afficher.</span>'; return; }
+      box.innerHTML = diff.split('\n').map(line => {
+        let cls = '';
+        if (line.startsWith('+++') || line.startsWith('---')) cls = 'df';
+        else if (line.startsWith('@@')) cls = 'dh';
+        else if (line.startsWith('+')) cls = 'dp';
+        else if (line.startsWith('-')) cls = 'dm';
+        return `<span class="${cls}">${esc(line)}</span>`;
+      }).join('\n') + (d.truncated ? '\n<span class="df">…[diff tronqué]</span>' : '');
+    } catch(e) { box.textContent = String(e.message || e); }
+  }
+
+  async function togglePause(){
+    const paused = !!(lastState?.paused);
+    try {
+      const r = await fetch(paused ? '/api/run/resume' : '/api/run/pause', {method:'POST'});
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.detail || 'Action impossible');
+      toast(paused ? 'Reprise demandée' : 'Pause demandée — le runner s’arrête au prochain point sûr');
+      await refresh();
+    } catch(e) { toast(String(e.message || e), true); }
+  }
+
+  async function sendChat(){
+    const inp = $('chatInput');
+    const message = inp.value.trim();
+    if (!message) { toast('Écris un message pour le coordinateur.', true); return; }
+    try {
+      const r = await fetch('/api/chat', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({message})});
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.detail || 'Envoi impossible');
+      inp.value = '';
+      await refresh();
+    } catch(e) { toast(String(e.message || e), true); }
+  }
+
   async function refresh() {
     try {
-      const [rs, rr, rf] = await Promise.all([
+      const [rs, rr, rf, rg] = await Promise.all([
         fetch('/api/state', {cache:'no-store'}),
         fetch('/api/run/status', {cache:'no-store'}),
         fetch('/api/files', {cache:'no-store'}),
+        fetch('/api/git', {cache:'no-store'}),
       ]);
       if (!rs.ok || !rr.ok) throw new Error('http');
       const [state, run] = await Promise.all([rs.json(), rr.json()]);
       const filesData = rf.ok ? await rf.json() : {files: []};
+      const gitData = rg.ok ? await rg.json() : {is_repo: false};
       $('offlineNote').style.display = 'none';
+      lastState = state; lastRunStatus = run;
       render(state, run);
       renderFiles(filesData.files || []);
+      renderGit(gitData);
     } catch(e) {
       $('offlineNote').style.display = 'block';
     }
@@ -703,6 +909,51 @@
   $('cancelMissionBtn').addEventListener('click', closeModal);
   $('launchMissionBtn').addEventListener('click', launchMission);
   $('stopBtn').addEventListener('click', stopRun);
+  $('pauseBtn').addEventListener('click', togglePause);
+  $('shellBtn').addEventListener('click', () => window.open('/shell', 'luna-shell', 'width=1180,height=760,menubar=no,toolbar=no'));
+  $('chatSendBtn').addEventListener('click', sendChat);
+  $('chatInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); sendChat(); } });
+  $('gitRefreshBtn').addEventListener('click', refresh);
+  $('gitInitBtn').addEventListener('click', () => gitAction('init', {initial_commit: true}, 'Dépôt Git initialisé'));
+  $('gitCommitBtn').addEventListener('click', async () => {
+    const message = $('gitCommitMsg').value.trim();
+    if (!message) { toast('Écris un message de commit.', true); return; }
+    const res = await gitAction('commit', {message, add_all: true});
+    if (res) $('gitCommitMsg').value = '';
+  });
+  $('gitRevertBtn').addEventListener('click', () => { if (confirm('Annuler le dernier commit avec git revert ? (aucune réécriture d’historique)')) gitAction('revert-last', {}, 'Dernier commit annulé'); });
+  $('gitPushBtn').addEventListener('click', () => {
+    const branch = lastGit?.branch || '';
+    const remote = lastGit?.remotes?.[0]?.name || 'origin';
+    if (!branch) { toast('Branche courante inconnue.', true); return; }
+    if (confirm('Pousser la branche « ' + branch + ' » vers ' + remote + ' ?')) gitAction('push', {branch, remote, confirm: true}, 'Push effectué');
+  });
+  $('gitBranchBtn').addEventListener('click', async () => {
+    const name = $('gitBranchName').value.trim();
+    if (!name) { toast('Indique un nom de branche (ex. feature/ui).', true); return; }
+    const res = await gitAction('branch', {name}, 'Branche « ' + name + ' » créée et active');
+    if (res) $('gitBranchName').value = '';
+  });
+  $('gitMergeSelect').disabled = true; // activé par renderGit
+  $('gitMergeBtn').addEventListener('click', () => {
+    const b = $('gitMergeSelect').value;
+    if (!b) { toast('Aucune branche à fusionner.', true); return; }
+    if (confirm('Fusionner « ' + b + ' » dans la branche courante « ' + (lastGit?.branch || '?') + ' » ?')) gitAction('merge', {branch: b}, 'Fusion effectuée');
+  });
+  $('gitDiffBtn').addEventListener('click', () => {
+    if (gitDiffOpen) { gitDiffOpen = false; $('gitDiffBox').style.display = 'none'; $('gitDiffBtn').textContent = 'Voir le diff'; }
+    else loadGitDiff();
+  });
+  $('gitBranches').addEventListener('click', (e) => {
+    const b = e.target.closest('.branchlink');
+    if (!b || b.classList.contains('current')) return;
+    const name = b.dataset.branch;
+    if (confirm('Basculer sur la branche « ' + name + ' » ?')) gitAction('checkout', {branch: name}, 'Branche « ' + name + ' » active');
+  });
+  $('gitCommits').addEventListener('click', (e) => {
+    const b = e.target.closest('.commit');
+    if (b && b.dataset.sha) loadGitDiff(b.dataset.sha);
+  });
   $('projectBtn').addEventListener('click', openProjectChooser);
   $('launchProjectBtn').addEventListener('click', openProjectChooser);
   $('cancelProjectBtn').addEventListener('click', closeProjectChooser);

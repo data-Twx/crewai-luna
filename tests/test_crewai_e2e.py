@@ -24,7 +24,7 @@ class CrewAIEndToEndTests(unittest.TestCase):
             settings = Settings(
                 project_dir=tmp, model="gpt-6-luna", provider="openai",
                 base_url=server.base_url, api_key="", temperature=0, max_tokens=1024,
-                max_retries=0, max_cycles=6, cycle_pause=0, memory_enabled=False,
+                max_retries=0, max_cycles=6, cycle_pause=0, memory_enabled=False, git_enabled=False,
             )
             self.assertEqual(langchain_preflight(settings), "OK")
             runner = TeamRunner(settings, EquipeStore(tmp), demo=False)

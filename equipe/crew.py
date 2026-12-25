@@ -117,7 +117,8 @@ def _call_structured(settings: Settings, *, role: str, goal: str, backstory: str
     raise LLMInvocationError(f"Échec après {settings.max_retries + 1} tentative(s) : {last_error}")
 
 
-def run_coordinator(settings: Settings, store: EquipeStore, cycle: int, memoire: str = "") -> CoordinatorDecision:
+def run_coordinator(settings: Settings, store: EquipeStore, cycle: int, memoire: str = "",
+                    consignes_humaines: str = "") -> CoordinatorDecision:
     return _call_structured(
         settings,
         role="Coordinateur d'équipe logicielle",
@@ -127,7 +128,7 @@ def run_coordinator(settings: Settings, store: EquipeStore, cycle: int, memoire:
         backstory=("Chef de projet technique expérimenté, rigoureux et juste. Tu ne codes pas : tu planifies, "
                    "découpes, priorises et vérifies. Tu écris toujours un JSON strict et tu ne déclares jamais une "
                    "tâche acceptée si le test a échoué."),
-        description=coordinator_description(store, settings, cycle, memoire=memoire),
+        description=coordinator_description(store, settings, cycle, memoire=memoire, consignes_humaines=consignes_humaines),
         expected_output=coordinator_expected_output(),
         model_cls=CoordinatorDecision,
         normalizer=normalize_coordinator_payload,

@@ -16,7 +16,7 @@ from equipe.store import EquipeStore
 
 class DashboardTests(unittest.TestCase):
     def _run_demo(self, tmp: str) -> Settings:
-        settings = Settings(project_dir=tmp, dry_run=True, max_cycles=12, cycle_pause=0, memory_enabled=False)
+        settings = Settings(project_dir=tmp, dry_run=True, max_cycles=12, cycle_pause=0, memory_enabled=False, git_enabled=False)
         code = TeamRunner(settings, EquipeStore(tmp), demo=True).run(
             mission="Démo Luna : construire deux modules et leur test d'intégration", fresh=True
         )
@@ -54,7 +54,7 @@ class DashboardTests(unittest.TestCase):
             Path(tmp, "notes.txt").write_text("bonjour nano\n", encoding="utf-8")
             Path(tmp, ".equipe").mkdir()
             Path(tmp, ".equipe", "ETAT.md").write_text("secret de coordination", encoding="utf-8")
-            settings = Settings(project_dir=tmp, dry_run=True, memory_enabled=False)
+            settings = Settings(project_dir=tmp, dry_run=True, memory_enabled=False, git_enabled=False)
             app = create_app(settings)
             client = TestClient(app)
             # Liste des fichiers : le dossier .equipe est exclu
@@ -92,8 +92,8 @@ class DashboardTests(unittest.TestCase):
     def test_start_managed_demo_run(self):
         from fastapi.testclient import TestClient
 
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"TEAM_MEMORY_ENABLED": "false"}, clear=False):
-            settings = Settings(project_dir=tmp, dry_run=True, max_cycles=12, cycle_pause=0, dashboard_host="127.0.0.1", dashboard_port=0, memory_enabled=False)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"TEAM_MEMORY_ENABLED": "false", "TEAM_GIT_ENABLED": "false"}, clear=False):
+            settings = Settings(project_dir=tmp, dry_run=True, max_cycles=12, cycle_pause=0, dashboard_host="127.0.0.1", dashboard_port=0, memory_enabled=False, git_enabled=False)
             app = create_app(settings)
             with TestClient(app) as client:
                 resp = client.post("/api/run/start", json={"mission": "Démo Luna : construire deux modules et leur test d'intégration", "fresh": True, "demo": True})
@@ -124,11 +124,11 @@ class DashboardTests(unittest.TestCase):
         from fastapi.testclient import TestClient
 
         with tempfile.TemporaryDirectory() as base_tmp, tempfile.TemporaryDirectory() as elsewhere_tmp, \
-                mock.patch.dict(os.environ, {"TEAM_MEMORY_ENABLED": "false", "MEMOIRE_DB": str(Path(elsewhere_tmp) / "test-memoire.db")}, clear=False):
+                mock.patch.dict(os.environ, {"TEAM_MEMORY_ENABLED": "false", "TEAM_GIT_ENABLED": "false", "MEMOIRE_DB": str(Path(elsewhere_tmp) / "test-memoire.db")}, clear=False):
             base = Path(base_tmp)
             (base / "projet-existant").mkdir()
             (base / "projet-existant" / "README.md").write_text("x", encoding="utf-8")
-            settings = Settings(project_dir=base, dry_run=True, max_cycles=12, cycle_pause=0, memory_enabled=False)
+            settings = Settings(project_dir=base, dry_run=True, max_cycles=12, cycle_pause=0, memory_enabled=False, git_enabled=False)
             app = create_app(settings)
             with TestClient(app) as client:
                 # Parcourir un répertoire arbitraire

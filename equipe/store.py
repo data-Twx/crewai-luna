@@ -491,6 +491,53 @@ class EquipeStore:
                 pass
         return out
 
+    # ------------------------------------------------------------------ chat humain ↔ coordinateur
+    def chat_path(self) -> Path:
+        return self.path("CHAT.jsonl")
+
+    def add_chat(self, sender: str, text: str) -> dict[str, Any]:
+        self.ensure_structure()
+        text = (text or "").strip()
+        if not text:
+            raise ValueError("Message vide.")
+        if len(text) > 4000:
+            text = text[:4000]
+        entry = {"ts": now_utc(), "from": sender, "text": text}
+        with self.chat_path().open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        return entry
+
+    def list_chat(self, limit: int = 120) -> list[dict[str, Any]]:
+        p = self.chat_path()
+        if not p.exists():
+            return []
+        entries: list[dict[str, Any]] = []
+        for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                obj = json.loads(line)
+                if isinstance(obj, dict) and obj.get("text"):
+                    entries.append(obj)
+            except Exception:
+                continue
+        return entries[-limit:]
+
+    def _read_seen_human(self) -> int:
+        p = self.runtime_dir / "chat_seen.json"
+        try:
+            return int(json.loads(p.read_text(encoding="utf-8")).get("human_seen", 0))
+        except Exception:
+            return 0
+
+    def pending_human_chat(self) -> tuple[list[dict[str, Any]], int]:
+        """Retourne (nouveaux messages humains non vus, total de messages humains)."""
+        humans = [e for e in self.list_chat(limit=10000) if e.get("from") == "humain"]
+        seen = max(0, self._read_seen_human())
+        return humans[seen:], len(humans)
+
+    def mark_human_chat_seen(self, total_humans: int) -> None:
+        self.runtime_dir.mkdir(parents=True, exist_ok=True)
+        (self.runtime_dir / "chat_seen.json").write_text(json.dumps({"human_seen": int(total_humans), "updated_utc": now_utc()}), encoding="utf-8")
+
     # ------------------------------------------------------------------ paths / views
     def refresh_views(self) -> dict[str, str]:
         tasks = self.list_tasks()

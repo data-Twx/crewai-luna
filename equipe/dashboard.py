@@ -27,10 +27,12 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from . import git_tools
 from .settings import BASE_DIR, Settings
 from .store import ROLE_LABELS, EquipeStore
 
 WEB_INDEX = Path(__file__).resolve().parent / "web" / "index.html"
+WEB_SHELL = Path(__file__).resolve().parent / "web" / "shell.html"
 WEB_VENDOR = Path(__file__).resolve().parent / "web" / "vendor"
 BLOCKED_EDITOR_DIRS = {".equipe", ".git", ".venv", "venv", "node_modules", "__pycache__", "dist", "build"}
 
@@ -109,6 +111,37 @@ class StartRequest(BaseModel):
 class ProjectSelectRequest(BaseModel):
     path: str
     create: bool = False
+
+
+class ChatRequest(BaseModel):
+    message: str
+
+
+class GitInitRequest(BaseModel):
+    initial_commit: bool = False
+
+
+class GitCommitRequest(BaseModel):
+    message: str
+    add_all: bool = True
+
+
+class GitBranchRequest(BaseModel):
+    name: str
+
+
+class GitCheckoutRequest(BaseModel):
+    branch: str
+
+
+class GitMergeRequest(BaseModel):
+    branch: str
+
+
+class GitPushRequest(BaseModel):
+    branch: str | None = None
+    remote: str = "origin"
+    confirm: bool = False
 
 
 def _read_json(path: Path) -> dict[str, Any]:
@@ -248,7 +281,10 @@ def build_state(settings: Settings) -> dict[str, Any]:
         "tasks": tasks, "counts": counts, "total": total,
         "progress": round((counts["done"] / total) * 100) if total else 0,
         "agents": agents, "journal": list(reversed(journal)), "messages": messages,
+        "chat": store.list_chat(limit=120) if store.exists() else [],
         "run": run_state, "stop_requested": stop_requested,
+        "pause_requested": store.path("PAUSE").exists() if store.exists() else False,
+        "paused": bool(run_state.get("paused")) or (store.path("PAUSE").exists() if store.exists() else False),
         "files": store.project_tree(max_entries=40) if store.exists() else [],
     }
 
@@ -274,6 +310,22 @@ def create_app(settings: Settings) -> FastAPI:
     def proc_running() -> bool:
         proc = app.state.proc
         return proc is not None and proc.poll() is None
+
+    def worker_alive() -> bool:
+        poll_proc()
+        if proc_running():
+            return True
+        try:
+            store = EquipeStore(cfg().project_dir)
+            if store.exists():
+                return bool(_read_json(store.path("RUN_STATE.json")).get("running"))
+        except Exception:
+            pass
+        return False
+
+    def _git_guard() -> None:
+        if worker_alive():
+            raise HTTPException(status_code=409, detail="Mission en cours : arrête-la ou attends la fin avant les opérations Git manuelles.")
 
     def poll_proc() -> None:
         proc = app.state.proc
@@ -404,6 +456,103 @@ def create_app(settings: Settings) -> FastAPI:
         return JSONResponse({"started": True, "pid": proc.pid, "demo": demo_flag,
                              "project_dir": str(project), "log_path": str(lp)})
 
+    @app.get("/api/chat")
+    def chat_list() -> JSONResponse:
+        store = EquipeStore(cfg().project_dir)
+        return JSONResponse({"messages": store.list_chat(limit=200) if store.exists() else []})
+
+    @app.post("/api/chat")
+    def chat_post(req: ChatRequest) -> JSONResponse:
+        store = EquipeStore(cfg().project_dir)
+        store.ensure_structure()
+        message = (req.message or "").strip()
+        if not message:
+            raise HTTPException(status_code=400, detail="Message vide.")
+        try:
+            entry = store.add_chat("humain", message)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        store.append_journal("humain", "chat", message[:160])
+        return JSONResponse({"ok": True, "entry": entry, "messages": store.list_chat(limit=200)})
+
+    @app.post("/api/run/pause")
+    def run_pause() -> JSONResponse:
+        poll_proc()
+        if not worker_alive():
+            raise HTTPException(status_code=409, detail="Aucune mission en cours à mettre en pause.")
+        store = EquipeStore(cfg().project_dir)
+        store.ensure_structure()
+        store.path("PAUSE").write_text(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), encoding="utf-8")
+        store.append_journal("humain", "pause-demande", "Pause demandée depuis le dashboard")
+        return JSONResponse({"paused_requested": True})
+
+    @app.post("/api/run/resume")
+    def run_resume() -> JSONResponse:
+        store = EquipeStore(cfg().project_dir)
+        if store.exists():
+            try:
+                store.path("PAUSE").unlink()
+            except FileNotFoundError:
+                pass
+            store.append_journal("humain", "reprise-demande", "Reprise demandée depuis le dashboard")
+        return JSONResponse({"paused_requested": False})
+
+    # ------------------------------------------------------------------ Git (manuel, lecture + ops sûres)
+    @app.get("/api/git")
+    def git_state() -> JSONResponse:
+        return JSONResponse(git_tools.git_status(cfg().project_dir))
+
+    @app.get("/api/git/diff")
+    def git_diff_endpoint(commit: str | None = Query(default=None)) -> JSONResponse:
+        return JSONResponse(git_tools.git_diff(cfg().project_dir, commit))
+
+    @app.post("/api/git/init")
+    def git_init_endpoint(req: GitInitRequest) -> JSONResponse:
+        _git_guard()
+        return JSONResponse(git_tools.init_repo(cfg().project_dir, initial_commit=req.initial_commit))
+
+    @app.post("/api/git/commit")
+    def git_commit_endpoint(req: GitCommitRequest) -> JSONResponse:
+        _git_guard()
+        return JSONResponse(git_tools.git_commit(cfg().project_dir, req.message, add_all=req.add_all))
+
+    @app.post("/api/git/branch")
+    def git_branch_endpoint(req: GitBranchRequest) -> JSONResponse:
+        _git_guard()
+        return JSONResponse(git_tools.git_create_branch(cfg().project_dir, req.name))
+
+    @app.post("/api/git/checkout")
+    def git_checkout_endpoint(req: GitCheckoutRequest) -> JSONResponse:
+        _git_guard()
+        return JSONResponse(git_tools.git_checkout(cfg().project_dir, req.branch))
+
+    @app.post("/api/git/merge")
+    def git_merge_endpoint(req: GitMergeRequest) -> JSONResponse:
+        _git_guard()
+        return JSONResponse(git_tools.git_merge(cfg().project_dir, req.branch))
+
+    @app.post("/api/git/merge-abort")
+    def git_merge_abort_endpoint() -> JSONResponse:
+        _git_guard()
+        return JSONResponse(git_tools.git_merge_abort(cfg().project_dir))
+
+    @app.post("/api/git/revert-last")
+    def git_revert_endpoint() -> JSONResponse:
+        _git_guard()
+        return JSONResponse(git_tools.git_revert_last(cfg().project_dir))
+
+    @app.post("/api/git/revert-abort")
+    def git_revert_abort_endpoint() -> JSONResponse:
+        _git_guard()
+        return JSONResponse(git_tools.git_revert_abort(cfg().project_dir))
+
+    @app.post("/api/git/push")
+    def git_push_endpoint(req: GitPushRequest) -> JSONResponse:
+        _git_guard()
+        if not req.confirm:
+            raise HTTPException(status_code=400, detail="Confirmation requise pour pousser (confirm=true).")
+        return JSONResponse(git_tools.git_push(cfg().project_dir, branch=req.branch, remote=req.remote))
+
     @app.get("/api/files")
     def files_list() -> JSONResponse:
         project = cfg().project_dir
@@ -533,6 +682,131 @@ def create_app(settings: Settings) -> FastAPI:
                 elif kind == "resize":
                     try:
                         _set_pty_winsize(master_fd, int(obj.get("cols", 100)), int(obj.get("rows", 30)))
+                    except Exception:
+                        pass
+                elif kind == "close":
+                    break
+
+        sender_task = asyncio.create_task(_sender())
+        receiver_task = asyncio.create_task(_receiver())
+        try:
+            done, pending = await asyncio.wait({sender_task, receiver_task}, return_when=asyncio.FIRST_COMPLETED)
+            for task in pending:
+                task.cancel()
+            for task in pending:
+                try:
+                    await task
+                except Exception:
+                    pass
+        finally:
+            try:
+                loop.remove_reader(master_fd)
+            except Exception:
+                pass
+            try:
+                os.close(master_fd)
+            except OSError:
+                pass
+            await loop.run_in_executor(None, _terminate_pty_child, pid)
+            try:
+                await websocket.close()
+            except Exception:
+                pass
+
+    @app.get("/shell", response_class=HTMLResponse)
+    def shell_page() -> HTMLResponse:
+        try:
+            return HTMLResponse(WEB_SHELL.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return HTMLResponse("<h1>Page shell introuvable</h1>", status_code=404)
+
+    @app.websocket("/ws/shell")
+    async def shell_websocket(websocket: WebSocket) -> None:
+        """Terminal bash interactif dans le répertoire du projet (fenêtre séparée)."""
+        project = cfg().project_dir
+        if not project.exists():
+            await websocket.close(code=4404, reason="Répertoire de projet introuvable")
+            return
+        shell_bin = os.environ.get("LUNA_SHELL") or shutil.which("bash") or "/bin/sh"
+        await websocket.accept()
+        env = os.environ.copy()
+        env["TERM"] = "xterm-256color"
+        env.setdefault("LANG", "C.UTF-8")
+        env["PS1"] = "\\[\\e[1;32m\\]luna\\[\\e[0m\\]:\\[\\e[1;34m\\]\\w\\[\\e[0m\\]\\$ "
+        env["HISTFILE"] = "/dev/null"
+        env["LUNA_PROJECT"] = str(project)
+        try:
+            pid, master_fd = pty.fork()
+        except OSError as exc:
+            await websocket.close(code=1011, reason=f"PTY indisponible : {exc}"[:110])
+            return
+        if pid == 0:
+            try:
+                os.chdir(str(project))
+                os.execvpe(shell_bin, [shell_bin], env)
+            except Exception:
+                os._exit(127)
+        _set_pty_winsize(master_fd, 110, 32)
+        os.set_blocking(master_fd, False)
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue[bytes | None] = asyncio.Queue()
+
+        def _on_readable() -> None:
+            try:
+                chunk = os.read(master_fd, 65536)
+            except (BlockingIOError, InterruptedError):
+                return
+            except OSError:
+                chunk = b""
+            if not chunk:
+                try:
+                    loop.remove_reader(master_fd)
+                except Exception:
+                    pass
+                queue.put_nowait(None)
+            else:
+                queue.put_nowait(chunk)
+
+        loop.add_reader(master_fd, _on_readable)
+
+        async def _sender() -> None:
+            while True:
+                chunk = await queue.get()
+                if chunk is None:
+                    break
+                try:
+                    await websocket.send_bytes(chunk)
+                except Exception:
+                    break
+
+        async def _receiver() -> None:
+            while True:
+                try:
+                    msg = await websocket.receive()
+                except WebSocketDisconnect:
+                    break
+                except Exception:
+                    break
+                if msg.get("type") == "websocket.disconnect":
+                    break
+                text = msg.get("text")
+                if text is None:
+                    continue
+                try:
+                    obj = json.loads(text)
+                except Exception:
+                    continue
+                kind = obj.get("type")
+                if kind == "input":
+                    data = str(obj.get("data", ""))
+                    if data:
+                        try:
+                            os.write(master_fd, data.encode("utf-8", errors="ignore"))
+                        except OSError:
+                            break
+                elif kind == "resize":
+                    try:
+                        _set_pty_winsize(master_fd, int(obj.get("cols", 110)), int(obj.get("rows", 32)))
                     except Exception:
                         pass
                 elif kind == "close":

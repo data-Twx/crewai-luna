@@ -10,6 +10,9 @@ Version **Python / CrewAI** de l'équipe de trois agents (1 coordinateur + 2 cod
 - Les **deux codeurs CrewAI** tournent **en parallèle** (threads) sur des tranches disjointes ; le runner applique leurs fichiers uniquement dans les `fichiers_autorises`, exécute commandes et tests dans la racine du projet avec timeout et garde-fous, puis rend la main au coordinateur.
 - Tout l'état vit dans **`.equipe/`** dans le projet cible (`MISSION.md`, `ETAT.md`, `taches/`, `recu/`, `messages/`, `JOURNAL.md`, `RAPPORT_FINAL.md`, `BACKLOG.md`, etc.).
 - Un **dashboard FastAPI** (thème sombre « Luna ») affiche en direct : mission, progression, cartes des 3 agents, kanban des tranches, messages, journal, log du runner, et permet de **lancer / arrêter une mission**. Il se lance **depuis n'importe où** et propose un **sélecteur de répertoire** : parcourir le disque, choisir un dossier existant ou **créer un nouveau répertoire** (simple ou imbriqué) où vivra le projet ; la mission démarre ensuite dans ce dossier.
+- **Git vivant & interactif** : dépôt initialisable depuis le dashboard, **branche `mission/<nom>-<horodatage>` créée automatiquement au lancement**, **commit automatique par tranche acceptée**, panneau Git complet (état, modifications, diff coloré, commits cliquables, branches, merge, revert sans réécriture, push avec confirmation). Désactivable par `TEAM_GIT_ENABLED=false`.
+- **Pause & chat coordinateur** : bouton **⏸ Pause / ▶ Reprendre** (pause coopérative entre deux étapes, sans tuer le process) et fil **« Coordinateur — chat humain »** ; les consignes sont injectées en priorité dans le prompt du coordinateur au prochain cycle, qui répond dans le chat.
+- **Terminal intégré dans une seconde fenêtre** : bouton **🖥 Terminal ↗** → `/shell` (nouvelle fenêtre navigateur, xterm.js + PTY bash dans le dossier du projet, raccourcis `pwd`, `ls`, `git status`, `git log`, …), sans surcharger le dashboard.
 - **Mémoire partagée activée par défaut** : le runner lit la mémoire longue durée (`memory_context` projet + mission) au démarrage et l'injecte aux agents, enregistre les faits durables proposés par le coordinateur (`memoires`), puis sauvegarde automatiquement le bilan de mission dans la même base SQLite compressée que le serveur MCP `memoire-partagee` (`~/.local/share/opencode/memoire_partagee.db`). Désactivable par `TEAM_MEMORY_ENABLED=false`.
 - **Aucune clé OpenAI requise** : si `LLM_BASE_URL` pointe vers une passerelle compatible OpenAI qui n'exige pas de clé, un marqueur neutre est envoyé. **`OPENAI_API_KEY` (ou `LLM_API_KEY`) est lue automatiquement si présente** : si `LLM_BASE_URL` est vide, l'endpoint OpenAI par défaut est utilisé ; si `LLM_BASE_URL` est renseigné, la clé part vers cet endpoint.
 - **LangChain** est utilisé pour le préflight de connexion au modèle (`ChatOpenAI` + `ChatPromptTemplate` + `StrOutputParser`), **CrewAI** pour les agents et tâches (`Agent`, `Task`, `Crew`, `Process`, `LLM`).
@@ -113,6 +116,27 @@ TEAM_MEMORY_LIMIT=8                            # nombre max d'entrées récupér
 - Pour inspecter la mémoire depuis la CLI : `../memoire_mcp/.venv/bin/python ../memoire_mcp/memoire.py --project /chemin/projet recent` (ou `stats --compact`).
 - Un souci de mémoire (base inaccessible, disque, secret refusé) n'interrompt jamais la mission : l'événement est consigné dans `JOURNAL.md` et le runner continue.
 
+### Git automatique (activé par défaut)
+```dotenv
+TEAM_GIT_ENABLED=true          # dépôt propre au projet, suivi Git automatique
+TEAM_GIT_AUTO_BRANCH=true      # branche mission/<slug>-<horodatage> au lancement
+TEAM_GIT_AUTO_COMMIT=true      # commit des fichiers de chaque tranche acceptée
+```
+- Le dépôt est initialisé dans le répertoire projet s'il n'existe pas (`git init -b main`), avec identité locale `Luna Team <luna@crewai.local>` si aucune n'est configurée et exclusion de `.equipe/`, `__pycache__/`, etc. dans `.git/info/exclude`.
+- À la reprise d'une mission (sans `--fresh`) sur une branche `mission/...`, la branche est réutilisée ; sinon une nouvelle branche est créée.
+- Seuls les fichiers écrits par la tranche acceptée sont commités (`T-XXXX — titre`) ; jamais `.equipe/`.
+- Le dashboard permet en plus : commit manuel, création/checkout de branche, fusion, `git revert` du dernier commit, diff (working tree ou commit) et **push avec confirmation** (jamais automatique). Les opérations manuelles sont bloquées pendant une mission.
+
+### Pause, reprise et chat humain
+- **⏸ Pause** écrit `.equipe/PAUSE` ; le runner s'arrête au prochain point sûr (avant coordinateur / avant codeurs), passe `RUN_STATE.paused=true` et `ETAT.phase=PAUSE`, puis attend. **▶ Reprendre** supprime le fichier et relance.
+- Le chat humain est stocké dans `.equipe/CHAT.jsonl` ; les nouveaux messages humains sont injectés dans le prompt du coordinateur (« CONSIGNES HUMAINES PRIORITAIRES »), puis marqués comme lus. Le coordinateur répond via `reponse_humain`, affiché dans le fil du dashboard.
+- En CLI, on peut aussi poser une pause avec `touch .equipe/PAUSE`.
+
+### Shell dans une seconde fenêtre
+- `GET /shell` : page autonome (thème Luna) avec xterm.js local, raccourcis `pwd`, `ls -la`, `git status`, `git log`, `git branch -a`, `clear`, bouton Reconnecter/Fermer.
+- `WS /ws/shell` : PTY bash réel dans le répertoire du projet (`TERM=xterm-256color`, `HISTFILE=/dev/null`, `LUNA_PROJECT`), redimensionnement prises en charge, processus tué à la fermeture.
+- Le dashboard reste léger : bouton **🖥 Terminal ↗** pour ouvrir la fenêtre. Le shell n'est pas filtré par les garde-fous de commandes du runner (usage local).
+
 ---
 
 ## 5. Utilisation (CLI)
@@ -166,7 +190,7 @@ python3 /home/datatwix/devellopement/promptmanager/crewai_equipe/main.py dashboa
 - **Vue** : titre de mission, pourcentage de progression, cycle `n / max`, compteurs (terminées, en cours, revue, à faire, bloquées, tentatives), 3 cartes d'agents (état, tâche en cours), kanban 5 colonnes (À faire / En cours / En revue / Terminées / Bloquées) avec badges de test, feed des messages, terminal du journal, log brut du runner.
 - **Bouton « ＋ Nouvelle mission »** : ouvre une modale avec la mission, le projet cible (modifiable), l'option « Mode démo local » et « Repartir de zéro ». Le dashboard lance le runner en sous-processus dans le répertoire choisi et affiche sa progression.
 - **Bouton « Arrêter »** : dépose `.equipe/STOP` et envoie `SIGINT` au processus géré ; le runner termine proprement (mission `ANNULEE`, messages de fin).
-- **API** : `GET /api/health`, `GET /api/state`, `GET /api/projects/browse?path=…`, `POST /api/project/select` (`{path, create}`), `GET /api/files`, `GET /api/file?path=…`, `WS /ws/nano?path=…` (nano `--view` en PTY, sortie binaire, entrées/redimensionnement JSON), `GET /api/run/status`, `POST /api/run/start` (`{mission, fresh, demo, project_dir?, create_project?}`), `POST /api/run/stop`.
+- **API** : `GET /api/health`, `GET /api/state`, `GET /api/projects/browse?path=…`, `POST /api/project/select` (`{path, create}`), `GET /api/files`, `GET /api/file?path=…`, `WS /ws/nano?path=…` (nano `--view` en PTY, sortie binaire, entrées/redimensionnement JSON), `GET /api/git`, `GET /api/git/diff?commit=…`, `POST /api/git/{init,commit,branch,checkout,merge,merge-abort,revert-last,revert-abort,push}`, `GET /api/chat`, `POST /api/chat` (`{message}`), `POST /api/run/pause`, `POST /api/run/resume`, `/shell`, `WS /ws/shell`, `GET /api/run/status`, `POST /api/run/start` (`{mission, fresh, demo, project_dir?, create_project?}`), `POST /api/run/stop`.
 - **Sécurité** : le dashboard n'a pas d'authentification ; il écoute par défaut sur `127.0.0.1`. Ne l'expose pas sur le réseau public sans protection. Le sélecteur liste les répertoires mais ne lit aucun contenu de fichier. Le runner reste utilisable sans dashboard.
 
 ---
@@ -191,13 +215,17 @@ crewai_equipe/
 │   ├── demo_brain.py          # cerveau démo déterministe (--demo)
 │   ├── dashboard.py           # FastAPI : page + API + sélecteur de projet + nano lecture seule (PTY/WS)
 │   ├── memory_store.py        # mémoire partagée compressée (SQLite + raw/zlib/lzma), même base que memoire_mcp
-│   └── web/index.html         # dashboard « Luna Command Center »
+│   ├── git_tools.py           # opérations Git sûres (init, status, commit, branches, merge, revert, push, diff)
+│   ├── web/index.html         # dashboard « Luna Command Center »
+│   ├── web/shell.html         # terminal Luna en fenêtre séparée (xterm.js + PTY bash)
 │       web/vendor/            # xterm.js + addon-fit (MIT, servis localement, aucun CDN)
 └── tests/
     ├── test_protocol.py       # store, parsing, settings, garde-fous, démo E2E
     ├── test_crewai_e2e.py     # vrai CrewAI + LangChain contre faux endpoint OpenAI
     ├── test_dashboard.py      # FastAPI TestClient + lancement géré en démo
     ├── test_memory_integration.py # bilan mission auto, notes coordinateur, secrets refusés, désactivation
+    ├── test_git_tools.py      # init, commit, diff, branches, merge, revert, push vers remote bare
+    ├── test_modes.py          # Git auto du runner, chat/reponse/consignes, pause/reprise, API Git/chat/shell
     └── fake_llm_server.py     # faux serveur compatible OpenAI pour les tests
 ```
 
@@ -250,8 +278,10 @@ cd crewai_equipe
 - `test_crewai_e2e.py` : **vrai appel CrewAI + vrai préflight LangChain** contre un faux serveur compatible OpenAI local (sans réseau externe) — vérifie `gpt-6-luna` + sortie `hello luna` / `gpt-6-luna` et mission `TERMINEE`.
 - `test_dashboard.py` : page HTML, `/api/state`, `/api/run/status`, lancement d'une mission démo depuis l'API, **parcours de répertoires, création/sélection d'un nouveau projet et lancement d'une mission dans un autre répertoire créé à la volée**, liste/lecture des fichiers, gardes de chemins et assets xterm locaux.
 - `test_memory_integration.py` : bilan de mission sauvegardé automatiquement et rechargeable via `memory_context`, notes `memoires` du coordinateur enregistrées, secrets refusés proprement, mémoire désactivée sans création de base.
+- `test_git_tools.py` : initialisation, identité/exclusions, commits, diff, branches, fusion, revert, push vers un remote bare, branche de mission et commits ciblés par tranche.
+- `test_modes.py` : Git automatique du runner (branche + commits par tranche), chat humain → prompt coordinateur → réponse, pause/reprise réelle pendant une mission, endpoints `/api/git*`, `/api/chat`, `/api/run/pause`, page `/shell`.
 
-Résultat attendu : `Ran 18 tests ... OK` (les warnings de dépréciation CrewAI sont normaux).
+Résultat attendu : `Ran 26 tests ... OK` (les warnings de dépréciation CrewAI sont normaux).
 
 ---
 

@@ -18,7 +18,7 @@ class MemoryIntegrationTests(unittest.TestCase):
             db = Path(dbtmp) / "memoire.db"
             project = Path(tmp).resolve()
             settings = Settings(project_dir=tmp, dry_run=True, max_cycles=12, cycle_pause=0,
-                                memory_enabled=True, memory_db=db)
+                                memory_enabled=True, memory_db=db, git_enabled=False)
             runner = TeamRunner(settings, EquipeStore(tmp), demo=True)
             code = runner.run(mission="Démo Luna : construire deux modules et leur test d'intégration", fresh=True)
             self.assertEqual(code, 0)
@@ -39,7 +39,7 @@ class MemoryIntegrationTests(unittest.TestCase):
             self.assertEqual(ms.recent(limit=10, project="/autre/projet"), [])
             # Une nouvelle session sur le même projet retrouve le contexte mémoire
             settings2 = Settings(project_dir=tmp, dry_run=True, max_cycles=2, cycle_pause=0,
-                                 memory_enabled=True, memory_db=db)
+                                 memory_enabled=True, memory_db=db, git_enabled=False)
             runner2 = TeamRunner(settings2, EquipeStore(tmp), demo=True)
             block = runner2.load_memory_context()
             self.assertIn("Mémoire partagée", block)
@@ -52,7 +52,7 @@ class MemoryIntegrationTests(unittest.TestCase):
             store.write_mission("Mission de test mémoire")
             store.write_etat({"mission": "EN_COURS", "phase": "EXECUTION", "objectif_court": "test", "maj_utc": "2026-01-01T00:00:00Z"})
             settings = Settings(project_dir=tmp, dry_run=True, max_cycles=3, cycle_pause=0,
-                                memory_enabled=True, memory_db=db)
+                                memory_enabled=True, memory_db=db, git_enabled=False)
             runner = TeamRunner(settings, store, demo=True)
             decision = CoordinatorDecision(memoires=[
                 MemoryNote(content="Convention : les tests utilisent unittest sans dépendance externe.",
@@ -74,7 +74,7 @@ class MemoryIntegrationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as dbtmp:
             db = Path(dbtmp) / "ne-doit-pas-exister.db"
             settings = Settings(project_dir=tmp, dry_run=True, max_cycles=12, cycle_pause=0,
-                                memory_enabled=False, memory_db=db)
+                                memory_enabled=False, memory_db=db, git_enabled=False)
             code = TeamRunner(settings, EquipeStore(tmp), demo=True).run(
                 mission="Démo Luna : construire deux modules et leur test d'intégration", fresh=True)
             self.assertEqual(code, 0)
