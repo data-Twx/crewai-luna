@@ -1,0 +1,10 @@
+crewai==1.15.54
+langchain==1.7.1
+langchain-core==1.9.6
+langchain-community==0.4.2
+langchain-openai==1.8.11
+fastapi==0.168.4
+uvicorn[standard]==0.58.0
+pydantic==2.14.4
+python-dotenv==1.2.4
+httpx==0.28.1

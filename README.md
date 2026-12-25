@@ -1,0 +1,243 @@
+# Équipe CrewAI « Luna Command Center »
+
+Version **Python / CrewAI** de l'équipe de trois agents (1 coordinateur + 2 codeurs) avec **dashboard web temps réel**, conçue pour tourner avec **`gpt-6-luna`** et **sans clé API OpenAI obligatoire** — et prête à utiliser `OPENAI_API_KEY` dès que tu l'ajouteras.
+
+> Le kit OpenCode précédent (`agentCohordinateur_AGENTS.md`, `agentCodage1_AGENTS.md`, `agentCodage2_AGENTS.md`, `.equipe/`) reste dans le dossier parent. Cette version-ci est autonome, dans `crewai_equipe/`.
+
+---
+
+## 1. Ce que ça fait
+
+- Une mission est confiée à un **coordinateur CrewAI** : il découpe en **tranches légères** (≤ 30 min, ≤ 5 fichiers, 1 objectif, 1 commande de test), les assigne aux deux agents de codage, relit les rapports, relance les tests et accepte/refuse.
+- Les **deux codeurs CrewAI** tournent **en parallèle** (threads) sur des tranches disjointes ; le runner applique leurs fichiers uniquement dans les `fichiers_autorises`, exécute commandes et tests dans la racine du projet avec timeout et garde-fous, puis rend la main au coordinateur.
+- Tout l'état vit dans **`.equipe/`** dans le projet cible (même protocole que le kit OpenCode : `MISSION.md`, `ETAT.md`, `taches/`, `recu/`, `messages/`, `JOURNAL.md`, `RAPPORT_FINAL.md`, `BACKLOG.md`, etc.).
+- Un **dashboard FastAPI** (thème sombre « Luna ») affiche en direct : mission, progression, cartes des 3 agents, kanban des tranches, messages, journal, log du runner, et permet de **lancer / arrêter une mission**.
+- **Aucune clé OpenAI requise** : si `LLM_BASE_URL` pointe vers une passerelle compatible OpenAI qui n'exige pas de clé, un marqueur neutre est envoyé. **`OPENAI_API_KEY` (ou `LLM_API_KEY`) est lue automatiquement si présente** : si `LLM_BASE_URL` est vide, l'endpoint OpenAI par défaut est utilisé ; si `LLM_BASE_URL` est renseigné, la clé part vers cet endpoint.
+- **LangChain** est utilisé pour le préflight de connexion au modèle (`ChatOpenAI` + `ChatPromptTemplate` + `StrOutputParser`), **CrewAI** pour les agents et tâches (`Agent`, `Task`, `Crew`, `Process`, `LLM`).
+- Un **mode démo `--demo`** (cerveau déterministe local, sans LLM ni réseau) permet de voir le dashboard et le protocole vivre de bout en bout.
+
+---
+
+## 2. Architecture
+
+```
+Mission (texte) 
+   │
+   ▼
+┌──────────────────────────────────────────────────────────────┐
+│ Runner Python (équipe/runner.py)                             │
+│  boucle : coordinateur → applique décisions → 2 codeurs      │
+│           en parallèle → tests → revue → …                   │
+└───────┬──────────────────────────────┬───────────────────────┘
+        │ CrewAI Agent/Task/Crew       │ fichiers + commandes
+        ▼                              ▼
+┌──────────────────┐        ┌────────────────────────────┐
+│ Coordinateur LLM │        │ Projet cible (racine)      │
+│  gpt-6-luna      │◄──────►│  code, tests, docs         │
+├──────────────────┤        │  .equipe/ (état, tâches,   │
+│ Codeur 1 LLM     │        │  messages, journal, …)     │
+│ Codeur 2 LLM     │        └────────────────────────────┘
+│ (threads //)     │                    ▲
+└──────────────────┘                    │ lit / écrit en direct
+                                        │
+                              ┌─────────┴──────────┐
+                              │ Dashboard FastAPI  │  http://127.0.0.1:8787
+                              │ /api/state, /run/* │  (HTML + CSS + JS locaux)
+                              └────────────────────┘
+```
+
+### Agents CrewAI
+| Agent | Rôle | Entrée / sortie |
+| --- | --- | --- |
+| Coordinateur | Découper, assigner, relire, accepter/refuser, terminer | JSON strict `CoordinatorDecision` (`taches_a_creer`, `revues`, `messages`, `taches_a_annuler`, `reassignations`, `terminer_mission`) |
+| Agent de codage 1 | Réalise la tranche assignée à `agentCodage1` | JSON strict `CoderResult` (`fichiers`, `commandes`, `resume`, `statut`, `criteres`, `limites`, `blocage`) |
+| Agent de codage 2 | Réalise la tranche assignée à `agentCodage2` | idem |
+
+Le runner valide les sorties avec **Pydantic**, relance le LLM en cas de JSON invalide (`LLM_MAX_RETRIES`), n'accepte une tâche que si le test de la fiche passe réellement, et refuse/renvoie une tâche au codeur sinon. Après 3 échecs, la tâche passe `blocked` et le coordinateur peut la réassigner/annuler ou créer une tranche de déblocage.
+
+---
+
+## 3. Installation
+
+**Python 3.13 recommandé** (testé avec Python 3.13.18 + CrewAI 1.15.54). Python 3.14 peut bloquer l'installation de CrewAI selon les versions de `tiktoken`.
+
+```bash
+cd /home/datatwix/devellopement/promptmanager/crewai_equipe
+bash install.sh          # crée .venv, installe requirements.txt, copie .env.example -> .env
+# ou manuellement :
+python3.13 -m venv .venv
+.venv/bin/python -m pip install --upgrade pip
+.venv/bin/python -m pip install -r requirements.txt
+cp -n .env.example .env
+```
+
+> Si tu n'as pas Python 3.13 : `uv python install 3.13` puis `uv venv --python 3.13 .venv`, ou installe-le via ton gestionnaire de paquets.
+
+---
+
+## 4. Configuration (`.env`)
+
+```dotenv
+# Le modèle cible
+LLM_MODEL=gpt-6-luna
+LLM_PROVIDER=openai
+
+# Option A — endpoint compatible OpenAI, sans clé obligatoire
+LLM_BASE_URL=http://127.0.0.1:4000/v1
+# LLM_API_KEY=            # clé éventuelle de TA passerelle (prioritaire)
+
+# Option B — tu ajouteras la clé OpenAI plus tard
+OPENAI_API_KEY=            # lue automatiquement si renseignée (LLM_API_KEY prioritaire)
+```
+
+Règles de résolution :
+1. `LLM_API_KEY` si définie, sinon `OPENAI_API_KEY`, sinon clé neutre `no-key-required`.
+2. Si `LLM_BASE_URL` est défini → les requêtes vont vers cet endpoint (compatible OpenAI), avec la clé résolue jointe.
+3. Si `LLM_BASE_URL` est vide et qu'une clé (`OPENAI_API_KEY` / `LLM_API_KEY`) est fournie → endpoint OpenAI par défaut.
+4. Si ni URL ni clé → erreur claire au démarrage (ou message invitant à utiliser `--demo`).
+5. **Aucune clé n'est jamais journalisée** : le dashboard n'affiche que `api_key_configuree: true/false` et la source (`LLM_API_KEY`, `OPENAI_API_KEY` ou `aucune`).
+
+Pour un serveur compatible OpenAI local (vLLM, Ollama, LiteLLM, etc.) qui sert `gpt-6-luna`, `LLM_BASE_URL=http://127.0.0.1:11434/v1` et aucune clé suffisent.
+
+Autres réglages : `TEAM_MAX_CYCLES=40`, `TEAM_COMMAND_TIMEOUT=120`, `TEAM_CYCLE_PAUSE=0.5`, `TEAM_MAX_FILE_CHARS=60000`, `LLM_TEMPERATURE=0.2`, `LLM_MAX_TOKENS=4096`, `LLM_MAX_RETRIES=2`, `DASHBOARD_HOST=127.0.0.1`, `DASHBOARD_PORT=8787`.
+
+---
+
+## 5. Utilisation (CLI)
+
+Toutes les commandes se lancent depuis `crewai_equipe/` (le `.env` y est lu automatiquement).
+
+```bash
+# Vérifier le modèle (préflight LangChain réel)
+.venv/bin/python main.py check-llm
+
+# Lancer une mission dans un répertoire cible
+.venv/bin/python main.py run \
+  --project /chemin/du/projet \
+  --mission "Créer une petite API Flask de gestion de tâches avec tests pytest et README"
+
+# Depuis un fichier de mission, en repartant de zéro (archive l'ancien .equipe)
+.venv/bin/python main.py run --project /chemin/du/projet \
+  --mission-file mission.md --fresh
+
+# Mode démo local (sans LLM, sans réseau) — parfait pour tester
+.venv/bin/python main.py demo --project /tmp/mon-bac-a-sable --fresh
+
+# Initialiser seulement la structure .equipe dans un projet
+.venv/bin/python main.py init --project /chemin/du/projet --mission "..."
+```
+
+Le runner affiche à la fin `Mission: TERMINEE|BLOQUEE|ANNULEE (code N)` et le chemin de `RAPPORT_FINAL.md` ou `BLOCAGE.md`. En cas de blocage sur le budget de cycles (`TEAM_MAX_CYCLES`), relancez sans `--fresh` après avoir corrigé/ajusté : les tâches `doing` orphelines sont remises en `todo`.
+
+---
+
+## 6. Le dashboard « Luna Command Center »
+
+```bash
+.venv/bin/python main.py dashboard --project /chemin/du/projet --port 8787
+# → http://127.0.0.1:8787
+```
+
+- **Page unique** : `equipe/web/index.html` (aucune ressource externe, polices système, thème sombre néon mint/violet, responsive).
+- **Temps réel** : le JS interroge `/api/state` et `/api/run/status` toutes les 1,5 s.
+- **Vue** : titre de mission, pourcentage de progression, cycle `n / max`, compteurs (terminées, en cours, revue, à faire, bloquées, tentatives), 3 cartes d'agents (état, tâche en cours), kanban 5 colonnes (À faire / En cours / En revue / Terminées / Bloquées) avec badges de test, feed des messages, terminal du journal, log brut du runner.
+- **Bouton « ＋ Nouvelle mission »** : ouvre une modale avec la mission, l'option « Mode démo local » et « Repartir de zéro ». Le dashboard lance le runner en sous-processus et affiche sa progression.
+- **Bouton « Arrêter »** : dépose `.equipe/STOP` et envoie `SIGINT` au processus géré ; le runner termine proprement (mission `ANNULEE`, messages de fin).
+- **API** : `GET /api/health`, `GET /api/state`, `GET /api/run/status`, `POST /api/run/start` (`{mission, fresh, demo}`), `POST /api/run/stop`.
+- **Sécurité** : le dashboard n'a pas d'authentification ; il écoute par défaut sur `127.0.0.1`. Ne l'expose pas sur le réseau public sans protection. Le runner reste utilisable sans dashboard.
+
+---
+
+## 7. Structure du projet
+
+```
+crewai_equipe/
+├── main.py                    # CLI : run, demo, dashboard, init, check-llm
+├── install.sh                 # création venv + installation
+├── requirements.txt           # versions testées (CrewAI, LangChain, FastAPI…)
+├── .env.example
+├── README.md
+├── equipe/
+│   ├── settings.py            # env, LLM_MODEL=gpt-6-luna, OPENAI_API_KEY/LLM_API_KEY, défauts
+│   ├── llm.py                 # LLM CrewAI + préflight LangChain ; sans clé OpenAI obligatoire
+│   ├── schemas.py             # Pydantic : CoordinatorDecision, CoderResult, RunState…
+│   ├── prompts.py             # prompts français (JSON strict) coordinateur + codeurs
+│   ├── crew.py                # exécution CrewAI (Agent/Task/Crew/Process) + parsing JSON
+│   ├── store.py               # protocole .equipe/ (tâches, messages, journal, rapports…)
+│   ├── runner.py              # boucle coordinateur ↔ 2 codeurs, garde-fous, clôture
+│   ├── demo_brain.py          # cerveau démo déterministe (--demo)
+│   ├── dashboard.py           # FastAPI : page + API + lancement/arrêt
+│   └── web/index.html         # dashboard « Luna Command Center »
+└── tests/
+    ├── test_protocol.py       # store, parsing, settings, garde-fous, démo E2E
+    ├── test_crewai_e2e.py     # vrai CrewAI + LangChain contre faux endpoint OpenAI
+    ├── test_dashboard.py      # FastAPI TestClient + lancement géré en démo
+    └── fake_llm_server.py     # faux serveur compatible OpenAI pour les tests
+```
+
+---
+
+## 8. Protocole `.equipe/` (créé dans le projet cible)
+
+```
+.equipe/
+  MISSION.md          # mission (## Demande)
+  ETAT.md             # mission: EN_COURS|TERMINEE|BLOQUEE|ANNULEE ; phase ; compteurs ; agents
+  BACKLOG.md          # vue lisible des tranches
+  RECURRENCE.md       # (défini ; les contrôles récurrents sont faits par la boucle du runner)
+  JOURNAL.md          # journal horodaté append-only
+  EQUIPE_WIRE.md      # mapping AgentsWired (non utilisé par ce runner CrewAI)
+  RUN_STATE.json      # état d'exécution : cycle, max_cycles, mode, modèle, pid, exit_reason…
+  RAPPORT_FINAL.md    # rapport final (mission TERMINEE)
+  BLOCAGE.md          # créé si mission BLOQUEE (budget de cycles, erreur orchestrateur)
+  STOP                # marqueur d'arrêt demandé (dashboard)
+  runner.log          # log du dernier run lancé depuis le dashboard
+  taches/T-XXXX.md    # fiches de tâches (statut todo/doing/review/done/blocked/cancelled)
+  recu/T-XXXX.agentCodageN.md   # rapports des codeurs
+  messages/{coordinateur,agentCodage1,agentCodage2}/  # messages (lus dans traites/)
+  verrous/            # verrous T-XXXX.lock pendant l'exécution
+  bloquees/           # notes de blocage
+  archive/            # archivage éventuel
+  .runtime/           # runtime.json par tâche (test, tentatives, revue) + RUN_STATE
+```
+
+Le cycle d'une tranche : création par le coordinateur → `prise` par le codeur (`doing`) → fichiers/commandes/test → rapport + `review` → revue coordinateur (`done` ou retour `todo` avec `Retour de revue`) → enchaînement.
+
+### Garde-fous
+- Écritures **uniquement** dans les `fichiers_autorises` de la tranche, dans la racine du projet, jamais dans `.equipe/`, jamais de `..` ; tout écart rejette l'ensemble des écritures.
+- Taille max par fichier (`TEAM_MAX_FILE_CHARS`, 60 000 caractères par défaut).
+- Commandes exécutées dans la racine du projet, `timeout` (`TEAM_COMMAND_TIMEOUT`), motifs destructifs interdits (`sudo`, `rm -rf /`, `mkfs`, `dd if=`, `shutdown`, pipe vers shell, `git push`, `git reset --hard`, etc.).
+- Le coordinateur ne voit que des résumés ; les secrets ne sont jamais envoyés dans les prompts et la clé API est expurgée des sorties de commandes.
+- Aucune donnée réelle : les tests et exemples sont synthétiques.
+- Le coordinateur ne peut accepter une tâche que si le test s'est réellement terminé avec le code 0 et si le rapport existe.
+
+---
+
+## 9. Tests
+
+```bash
+cd crewai_equipe
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+- `test_protocol.py` : aller-retour fiche de tâche, chemins autorisés, chevauchements, garde-fous de commandes, messages/journal, résolution de clé (`OPENAI_API_KEY`), parsing JSON, normalisation, **run démo complet 3 tranches**.
+- `test_crewai_e2e.py` : **vrai appel CrewAI + vrai préflight LangChain** contre un faux serveur compatible OpenAI local (sans réseau externe) — vérifie `gpt-6-luna` + sortie `hello luna` / `gpt-6-luna` et mission `TERMINEE`.
+- `test_dashboard.py` : page HTML, `/api/state`, `/api/run/status`, lancement d'une mission démo depuis l'API et attente de `TERMINEE`.
+
+Résultat attendu : `Ran 13 tests ... OK` (les warnings de dépréciation CrewAI sont normaux).
+
+---
+
+## 10. Licence
+
+Ce projet est publié sous **licence MIT** — voir le fichier [`LICENSE`](./LICENSE).  
+Copyright (c) 2026 data-Twx.
+
+## 11. Limites et précautions
+
+- **Python 3.13** requis en pratique pour CrewAI 1.15.54 (testé) ; Python 3.14 peut échouer à l'installation des dépendances.
+- Le modèle `gpt-6-luna` doit être servi par un endpoint compatible OpenAI (`LLM_BASE_URL`) ou par OpenAI avec `OPENAI_API_KEY` si le nom de modèle existe dans ton compte. Le projet n'embarque aucun modèle.
+- Les LLM peuvent produire du code incorrect ou des sorties non conformes : le runner retente, refuse, ou bloque ; une **relecture humaine** reste nécessaire avant usage réel.
+- Pas de parallélisme multi-processus pour les écritures : deux codeurs travaillent en threads LLM, le runner applique les fichiers séquentiellement ; les tranches qui se chevauchent sont sérialisées.
+- Le dashboard n'a pas d'authentification et le runner exécute des commandes locales générées par le modèle : usage local uniquement, projet cible de confiance.
+- Les contrôles récurrents (revue, intégration, hygiène) sont exécutés par la boucle du runner à chaque cycle ; `RECURRENCE.md` est un emplacement de suivi extensible, pas un planificateur externe.

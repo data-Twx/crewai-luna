@@ -1,0 +1,72 @@
+"""Configuration de l'équipe CrewAI (modèle gpt-6-luna, sans clé OpenAI)."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+for _candidate in (BASE_DIR / ".env", Path.cwd() / ".env"):
+    if _candidate.exists():
+        load_dotenv(_candidate, override=False)
+
+
+def _env(name: str, default: str = "") -> str:
+    return (os.environ.get(name) or default).strip()
+
+
+@dataclass
+class Settings:
+    project_dir: Path
+    model: str = field(default_factory=lambda: _env("LLM_MODEL", "gpt-6-luna"))
+    provider: str = field(default_factory=lambda: _env("LLM_PROVIDER", "openai"))
+    base_url: str = field(default_factory=lambda: _env("LLM_BASE_URL", ""))
+    # Clé facultative : LLM_API_KEY prioritaire, sinon OPENAI_API_KEY (à ajouter plus tard si besoin).
+    api_key: str = field(default_factory=lambda: _env("LLM_API_KEY", "") or _env("OPENAI_API_KEY", ""))
+    temperature: float = field(default_factory=lambda: float(_env("LLM_TEMPERATURE", "0.2") or 0.2))
+    max_tokens: int = field(default_factory=lambda: int(_env("LLM_MAX_TOKENS", "4096") or 4096))
+    max_cycles: int = field(default_factory=lambda: int(_env("TEAM_MAX_CYCLES", "40") or 40))
+    max_retries: int = field(default_factory=lambda: int(_env("LLM_MAX_RETRIES", "2") or 2))
+    command_timeout: int = field(default_factory=lambda: int(_env("TEAM_COMMAND_TIMEOUT", "120") or 120))
+    cycle_pause: float = field(default_factory=lambda: float(_env("TEAM_CYCLE_PAUSE", "0.5") or 0.5))
+    max_file_chars: int = field(default_factory=lambda: int(_env("TEAM_MAX_FILE_CHARS", "60000") or 60000))
+    dashboard_host: str = field(default_factory=lambda: _env("DASHBOARD_HOST", "127.0.0.1"))
+    dashboard_port: int = field(default_factory=lambda: int(_env("DASHBOARD_PORT", "8787") or 8787))
+    dry_run: bool = False
+
+    def __post_init__(self) -> None:
+        self.project_dir = Path(self.project_dir).expanduser().resolve()
+        self.base_url = self.base_url.rstrip("/")
+
+    @property
+    def equipe_dir(self) -> Path:
+        return self.project_dir / ".equipe"
+
+    @property
+    def effective_api_key(self) -> str:
+        """Aucune clé OpenAI n'est requise : si LLM_API_KEY est vide, on envoie un marqueur neutre."""
+        return self.api_key or "no-key-required"
+
+    @property
+    def model_label(self) -> str:
+        return self.model
+
+    def with_overrides(self, **kwargs) -> "Settings":
+        clean = {k: v for k, v in kwargs.items() if v is not None}
+        return replace(self, **clean)
+
+    def display(self) -> dict:
+        """Vue expurgée (jamais de clé) pour le dashboard."""
+        return {
+            "model": self.model,
+            "provider": self.provider,
+            "base_url": self.base_url or "(endpoint OpenAI par défaut)",
+            "project_dir": str(self.project_dir),
+            "max_cycles": self.max_cycles,
+            "dry_run": self.dry_run,
+            "api_key_configuree": bool(self.api_key),
+            "source_cle": "LLM_API_KEY" if _env("LLM_API_KEY") else ("OPENAI_API_KEY" if _env("OPENAI_API_KEY") else "aucune"),
+        }

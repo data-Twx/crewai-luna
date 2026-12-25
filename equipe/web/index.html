@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Équipe Luna — Command Center</title>
+<style>
+  :root{
+    --bg:#070912; --bg2:#0b1020; --panel:rgba(18,24,44,.72); --panel2:rgba(15,20,38,.9);
+    --line:rgba(140,160,255,.16); --line-bright:rgba(140,160,255,.32);
+    --text:#e8edff; --muted:#8c97ba; --dim:#5d688a;
+    --mint:#62f0c5; --cyan:#63c8ff; --violet:#9a8cff; --pink:#ff7ab8; --amber:#ffcf6b; --red:#ff6b7a;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+    --sans:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;min-height:100%}
+  body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;line-height:1.45;
+    background-image:radial-gradient(circle at 15% -10%,rgba(98,240,197,.10),transparent 38%),
+      radial-gradient(circle at 88% 0%,rgba(154,140,255,.14),transparent 42%),
+      radial-gradient(circle at 60% 110%,rgba(99,200,255,.08),transparent 40%);}
+  body::before{content:"";position:fixed;inset:0;pointer-events:none;opacity:.35;z-index:0;
+    background-image:linear-gradient(rgba(140,160,255,.055) 1px,transparent 1px),linear-gradient(90deg,rgba(140,160,255,.055) 1px,transparent 1px);
+    background-size:42px 42px;mask-image:radial-gradient(ellipse at 50% 10%,#000 30%,transparent 78%)}
+  a{color:var(--cyan)}
+  .wrap{position:relative;z-index:1;max-width:1680px;margin:0 auto;padding:0 22px 48px}
+  /* topbar */
+  .topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:16px;padding:14px 22px;
+    background:rgba(7,9,18,.82);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+  .brand{display:flex;align-items:center;gap:12px;min-width:0}
+  .brand .mark{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;
+    background:linear-gradient(145deg,rgba(98,240,197,.22),rgba(154,140,255,.22));border:1px solid var(--line-bright);
+    box-shadow:0 0 24px rgba(98,240,197,.16);font-size:18px;color:var(--mint)}
+  .brand .title{font-weight:800;letter-spacing:.14em;font-size:15px}
+  .brand .title span{color:var(--mint)}
+  .brand .sub{font-size:10.5px;letter-spacing:.22em;color:var(--muted);text-transform:uppercase;font-family:var(--mono)}
+  .topchips{display:flex;align-items:center;gap:8px;margin-left:8px;flex-wrap:wrap}
+  .chip{font-family:var(--mono);font-size:11px;letter-spacing:.04em;padding:5px 10px;border-radius:999px;
+    border:1px solid var(--line);background:rgba(20,27,50,.7);color:var(--muted);white-space:nowrap}
+  .chip b{color:var(--text);font-weight:600}
+  .chip.mint{color:var(--mint);border-color:rgba(98,240,197,.32);background:rgba(98,240,197,.08)}
+  .chip.violet{color:var(--violet);border-color:rgba(154,140,255,.32);background:rgba(154,140,255,.08)}
+  .chip.red{color:var(--red);border-color:rgba(255,107,122,.35);background:rgba(255,107,122,.09)}
+  .chip.amber{color:var(--amber);border-color:rgba(255,207,107,.35);background:rgba(255,207,107,.08)}
+  .spacer{flex:1}
+  .clock{font-family:var(--mono);font-size:12px;color:var(--muted);white-space:nowrap}
+  .btn{cursor:pointer;border-radius:10px;padding:8px 13px;font-size:12.5px;font-weight:650;border:1px solid var(--line-bright);
+    background:rgba(24,32,60,.8);color:var(--text);transition:.16s;white-space:nowrap;font-family:var(--sans)}
+  .btn:hover{border-color:var(--mint);color:var(--mint);transform:translateY(-1px)}
+  .btn.primary{background:linear-gradient(135deg,rgba(98,240,197,.22),rgba(99,200,255,.18));border-color:rgba(98,240,197,.45);color:#d9fff4}
+  .btn.primary:hover{box-shadow:0 0 22px rgba(98,240,197,.22)}
+  .btn.danger{border-color:rgba(255,107,122,.35);color:var(--red)}
+  .btn.danger:hover{background:rgba(255,107,122,.12);border-color:var(--red);color:#ffd9dd}
+  .btn:disabled{opacity:.4;cursor:not-allowed;transform:none;box-shadow:none}
+  /* layout */
+  main{display:flex;flex-direction:column;gap:16px;padding-top:18px}
+  .panel{border:1px solid var(--line);background:var(--panel);backdrop-filter:blur(12px);border-radius:16px;box-shadow:0 18px 40px rgba(0,0,0,.22)}
+  .hero{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(280px,.8fr);gap:22px;padding:22px 24px}
+  .eyebrow{font-family:var(--mono);font-size:10.5px;letter-spacing:.2em;color:var(--mint);text-transform:uppercase;margin-bottom:8px;display:flex;align-items:center;gap:8px}
+  .eyebrow::before{content:"";width:18px;height:1px;background:var(--mint);display:inline-block}
+  h1{margin:0 0 8px;font-size:clamp(20px,2.2vw,30px);line-height:1.15;letter-spacing:-.02em;font-weight:800}
+  .mission-text{margin:0;color:var(--muted);white-space:pre-wrap;max-height:106px;overflow:auto;font-size:13px}
+  .meta-row{display:flex;gap:14px;flex-wrap:wrap;margin-top:14px;font-family:var(--mono);font-size:11px;color:var(--dim)}
+  .meta-row b{color:var(--muted);font-weight:500}
+  .progress-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:8px}
+  .progress-head .big{font-size:34px;font-weight:800;letter-spacing:-.03em;font-family:var(--mono);color:var(--mint)}
+  .progress-head .lbl{font-family:var(--mono);font-size:10.5px;letter-spacing:.16em;color:var(--muted);text-transform:uppercase}
+  .bar{height:9px;border-radius:99px;background:rgba(140,160,255,.12);overflow:hidden;border:1px solid var(--line)}
+  .bar > i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,var(--mint),var(--cyan),var(--violet));transition:width .5s ease;box-shadow:0 0 18px rgba(98,240,197,.45)}
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
+  .stat{border:1px solid var(--line);border-radius:10px;padding:7px 9px;background:rgba(10,15,30,.5)}
+  .stat .k{font-family:var(--mono);font-size:9.5px;letter-spacing:.12em;color:var(--dim);text-transform:uppercase}
+  .stat .v{font-family:var(--mono);font-size:16px;font-weight:700;margin-top:1px}
+  .v.mint{color:var(--mint)} .v.cyan{color:var(--cyan)} .v.violet{color:var(--violet)} .v.amber{color:var(--amber)} .v.red{color:var(--red)}
+  .run-line{display:flex;justify-content:space-between;gap:10px;margin-top:12px;font-family:var(--mono);font-size:11px;color:var(--muted)}
+  .pulse-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mint);box-shadow:0 0 0 0 rgba(98,240,197,.5);animation:pulse 1.8s infinite;margin-right:6px;vertical-align:middle}
+  .pulse-dot.red{background:var(--red);box-shadow:0 0 0 0 rgba(255,107,122,.5)}
+  .pulse-dot.violet{background:var(--violet);box-shadow:0 0 0 0 rgba(154,140,255,.5)}
+  .pulse-dot.idle{background:#65708f;animation:none;box-shadow:none}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(98,240,197,.45)}70%{box-shadow:0 0 0 9px rgba(98,240,197,0)}100%{box-shadow:0 0 0 0 rgba(98,240,197,0)}}
+  /* agents */
+  .agents{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  .agent{padding:16px 18px;display:flex;gap:13px;align-items:flex-start;position:relative;overflow:hidden}
+  .agent::after{content:"";position:absolute;inset:0;background:radial-gradient(circle at 0% 0%,var(--agent-glow,rgba(98,240,197,.10)),transparent 55%);pointer-events:none}
+  .agent .avatar{width:40px;height:40px;border-radius:12px;flex:0 0 auto;display:grid;place-items:center;font-family:var(--mono);font-weight:800;font-size:12px;
+    border:1px solid var(--line-bright);background:rgba(9,14,28,.7);color:var(--agent-color,var(--mint))}
+  .agent .name{font-size:12px;font-weight:750;letter-spacing:.02em}
+  .agent .role{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:.1em;text-transform:uppercase;margin-top:1px}
+  .agent .task{font-size:12.5px;color:var(--muted);margin-top:8px;min-height:18px;overflow-wrap:anywhere}
+  .agent .state{margin-top:7px;font-family:var(--mono);font-size:10.5px;color:var(--agent-color,var(--muted));display:flex;align-items:center;gap:6px}
+  /* kanban */
+  .board-panel{padding:16px 16px 18px}
+  .panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:2px 6px 12px;flex-wrap:wrap}
+  .panel-head h2{margin:0;font-size:12px;letter-spacing:.18em;text-transform:uppercase;font-family:var(--mono);color:var(--muted);font-weight:600}
+  .legend{display:flex;gap:12px;flex-wrap:wrap;font-family:var(--mono);font-size:10px;color:var(--dim)}
+  .kanban{display:grid;grid-template-columns:repeat(5,minmax(190px,1fr));gap:12px;overflow-x:auto;padding-bottom:4px}
+  .col{min-width:0;background:rgba(9,13,27,.55);border:1px solid var(--line);border-radius:12px;padding:10px;min-height:120px}
+  .col-head{display:flex;align-items:center;justify-content:space-between;padding:2px 2px 9px;font-family:var(--mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+  .col-head .count{font-size:10px;padding:1px 7px;border-radius:99px;background:rgba(140,160,255,.12);color:var(--text);border:1px solid var(--line)}
+  .col[data-col="doing"] .col-head{color:var(--cyan)} .col[data-col="review"] .col-head{color:var(--violet)}
+  .col[data-col="done"] .col-head{color:var(--mint)} .col[data-col="blocked"] .col-head{color:var(--red)}
+  .col-body{display:flex;flex-direction:column;gap:8px}
+  .empty{font-family:var(--mono);font-size:10.5px;color:var(--dim);padding:10px 4px;text-align:center;border:1px dashed var(--line);border-radius:9px}
+  .task{position:relative;border:1px solid var(--line);border-radius:10px;padding:10px 10px 9px;background:rgba(17,24,46,.85);transition:.15s}
+  .task:hover{transform:translateY(-1px);border-color:var(--line-bright)}
+  .task.doing{border-left:3px solid var(--cyan)} .task.review{border-left:3px solid var(--violet)}
+  .task.done{border-left:3px solid var(--mint);opacity:.84} .task.blocked{border-left:3px solid var(--red)}
+  .task.todo{border-left:3px solid rgba(140,160,255,.4)}
+  .task-top{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px}
+  .task-id{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:.06em}
+  .prio{font-family:var(--mono);font-size:9px;padding:1px 6px;border-radius:5px;border:1px solid var(--line);color:var(--muted)}
+  .prio.P0{color:var(--pink);border-color:rgba(255,122,184,.3);background:rgba(255,122,184,.07)}
+  .prio.P1{color:var(--amber);border-color:rgba(255,207,107,.25);background:rgba(255,207,107,.06)}
+  .task-title{font-size:12.5px;font-weight:600;line-height:1.32;margin:0 0 7px;overflow-wrap:anywhere}
+  .task-foot{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+  .assignee{font-family:var(--mono);font-size:9.5px;color:var(--muted);display:flex;align-items:center;gap:4px}
+  .dot{width:6px;height:6px;border-radius:50%;display:inline-block}
+  .dot.a1{background:var(--cyan)} .dot.a2{background:var(--mint)}
+  .testbadge{font-family:var(--mono);font-size:9px;padding:1px 6px;border-radius:5px;border:1px solid var(--line)}
+  .testbadge.ok{color:var(--mint);border-color:rgba(98,240,197,.3);background:rgba(98,240,197,.08)}
+  .testbadge.ko{color:var(--red);border-color:rgba(255,107,122,.3);background:rgba(255,107,122,.08)}
+  .task .small{font-family:var(--mono);font-size:9.5px;color:var(--dim);margin-top:6px;overflow-wrap:anywhere}
+  .task .files{color:var(--dim);font-family:var(--mono);font-size:9.5px;margin-top:3px}
+  .task .retour{margin-top:7px;font-size:10.5px;color:#ffd9a8;background:rgba(255,207,107,.07);border:1px solid rgba(255,207,107,.18);border-radius:7px;padding:5px 7px;max-height:70px;overflow:auto;white-space:pre-wrap}
+  /* bottom */
+  .bottom-grid{display:grid;grid-template-columns:minmax(280px,.85fr) minmax(0,1.4fr);gap:16px}
+  .bottom-grid .panel{padding:16px 18px;min-width:0}
+  .bottom-grid h2{margin:0 0 12px;font-size:12px;letter-spacing:.18em;text-transform:uppercase;font-family:var(--mono);color:var(--muted);font-weight:600;display:flex;justify-content:space-between;align-items:center}
+  .feed{display:flex;flex-direction:column;gap:8px;max-height:280px;overflow:auto;padding-right:3px}
+  .msg{border:1px solid var(--line);border-radius:9px;padding:8px 10px;background:rgba(10,15,30,.5);font-size:12px}
+  .msg .mhead{display:flex;justify-content:space-between;gap:8px;font-family:var(--mono);font-size:9.5px;color:var(--dim);margin-bottom:3px;flex-wrap:wrap}
+  .msg .mtype{color:var(--violet)} .msg .mto{color:var(--cyan)}
+  .msg .mbody{color:var(--muted);overflow-wrap:anywhere}
+  .terminal{font-family:var(--mono);font-size:11.5px;line-height:1.62;max-height:280px;overflow:auto;background:rgba(4,7,15,.72);border:1px solid var(--line);border-radius:10px;padding:11px 12px}
+  .jline{display:grid;grid-template-columns:auto auto 1fr;gap:8px;padding:1px 0;border-bottom:1px solid rgba(140,160,255,.05)}
+  .jline .jt{color:var(--dim);white-space:nowrap} .jline .ja{color:var(--cyan);white-space:nowrap}
+  .jline .je{color:var(--mint)} .jline .jd{color:var(--muted);overflow-wrap:anywhere}
+  .jline.evt-blocage .je,.jline.evt-blocage .jd{color:var(--red)} .jline.evt-review-refus .je,.jline.evt-review-refus .jd{color:var(--amber)}
+  .jline.evt-fin .je{color:var(--mint)} .jline.evt-creation .je{color:var(--violet)}
+  details.logbox{margin-top:4px}
+  details.logbox summary{cursor:pointer;font-family:var(--mono);font-size:11px;color:var(--dim);padding:8px 4px}
+  details.logbox pre{margin:0;background:rgba(4,7,15,.72);border:1px solid var(--line);border-radius:10px;padding:12px;max-height:220px;overflow:auto;font-family:var(--mono);font-size:10.5px;color:var(--muted);white-space:pre-wrap}
+  .offline{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:60;background:rgba(60,14,24,.95);border:1px solid rgba(255,107,122,.5);color:#ffd9dd;padding:8px 16px;border-radius:99px;font-size:12px;display:none}
+  /* modal */
+  .modal{position:fixed;inset:0;z-index:80;background:rgba(3,5,11,.72);backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;padding:18px}
+  .modal.open{display:flex}
+  .modal-card{width:min(680px,100%);border:1px solid var(--line-bright);border-radius:18px;background:#0d1326;padding:22px;box-shadow:0 30px 80px rgba(0,0,0,.5)}
+  .modal-card h2{margin:0 0 6px;font-size:17px;letter-spacing:-.01em}
+  .modal-card p{margin:0 0 14px;color:var(--muted);font-size:12.5px}
+  textarea{width:100%;min-height:170px;resize:vertical;background:rgba(5,8,17,.85);border:1px solid var(--line-bright);border-radius:11px;color:var(--text);
+    padding:12px;font-family:var(--mono);font-size:12px;line-height:1.5;outline:none}
+  textarea:focus{border-color:var(--mint);box-shadow:0 0 0 3px rgba(98,240,197,.1)}
+  .modal-opts{display:flex;gap:18px;flex-wrap:wrap;margin:12px 0 16px;font-size:12px;color:var(--muted)}
+  .modal-opts label{display:flex;align-items:center;gap:6px;cursor:pointer}
+  .modal-actions{display:flex;justify-content:flex-end;gap:9px}
+  .toast{position:fixed;bottom:20px;right:20px;z-index:90;max-width:420px;background:#111a33;border:1px solid var(--line-bright);border-radius:12px;padding:11px 14px;font-size:12px;color:var(--text);box-shadow:0 14px 34px rgba(0,0,0,.4);opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none}
+  .toast.show{opacity:1;transform:translateY(0)} .toast.err{border-color:rgba(255,107,122,.5);color:#ffd9dd}
+  @media(max-width:1150px){.agents{grid-template-columns:1fr}.hero{grid-template-columns:1fr}.bottom-grid{grid-template-columns:1fr}}
+  @media(max-width:760px){.wrap{padding:0 12px 34px}.topbar{padding:12px;flex-wrap:wrap}.topchips{order:3;margin-left:0}.clock{display:none}.kanban{grid-template-columns:repeat(5,210px)}}
+  ::-webkit-scrollbar{width:8px;height:8px} ::-webkit-scrollbar-thumb{background:rgba(140,160,255,.22);border-radius:99px} ::-webkit-scrollbar-track{background:transparent}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="mark">◆</div>
+    <div>
+      <div class="title">ÉQUIPE<span>.LUNA</span></div>
+      <div class="sub">Luna Command Center</div>
+    </div>
+  </div>
+  <div class="topchips">
+    <span class="chip violet">MODEL · <b id="modelChip">gpt-6-luna</b></span>
+    <span class="chip" id="modeChip">mode · —</span>
+    <span class="chip mint" id="statusPill">● initialisation</span>
+  </div>
+  <div class="spacer"></div>
+  <div class="clock" id="clock">--:--:--</div>
+  <button class="btn primary" id="newMissionBtn">＋ Nouvelle mission</button>
+  <button class="btn danger" id="stopBtn" disabled>■ Arrêter</button>
+</header>
+
+<div class="wrap">
+<main>
+  <section class="panel hero">
+    <div>
+      <div class="eyebrow">Mission active</div>
+      <h1 id="missionTitle">En attente de mission…</h1>
+      <p class="mission-text" id="missionText">Lancez une mission ou renseignez .equipe/MISSION.md pour démarrer l'escouade.</p>
+      <div class="meta-row">
+        <span><b>PROJET</b> <span id="projectPath">—</span></span>
+        <span><b>PHASE</b> <span id="phaseLabel">—</span></span>
+        <span><b>CYCLE</b> <span id="cycleLabel">—</span></span>
+      </div>
+    </div>
+    <div>
+      <div class="progress-head"><span class="lbl">Progression</span><span class="big" id="progressPct">0%</span></div>
+      <div class="bar"><i id="progressBar"></i></div>
+      <div class="stats">
+        <div class="stat"><div class="k">Terminées</div><div class="v mint" id="statDone">0</div></div>
+        <div class="stat"><div class="k">En cours</div><div class="v cyan" id="statDoing">0</div></div>
+        <div class="stat"><div class="k">Revue</div><div class="v violet" id="statReview">0</div></div>
+        <div class="stat"><div class="k">À faire</div><div class="v violet" id="statTodo">0</div></div>
+        <div class="stat"><div class="k">Bloquées</div><div class="v red" id="statBlocked">0</div></div>
+        <div class="stat"><div class="k">Tentatives</div><div class="v amber" id="statAttempts">0</div></div>
+      </div>
+      <div class="run-line"><span id="runStateLine"><span class="pulse-dot idle"></span>orchestrateur au repos</span><span id="generatedAt"></span></div>
+    </div>
+  </section>
+
+  <section class="agents" id="agentsGrid"></section>
+
+  <section class="panel board-panel">
+    <div class="panel-head">
+      <h2>Flux de travail — tranches légères</h2>
+      <div class="legend"><span>● ≤ 30 min</span><span>● ≤ 5 fichiers</span><span>● fichier unique par tranche</span><span>● tests relancés par le coordinateur</span></div>
+    </div>
+    <div class="kanban" id="kanban"></div>
+  </section>
+
+  <section class="bottom-grid">
+    <div class="panel">
+      <h2>Messages <span class="chip" id="msgCount">0</span></h2>
+      <div class="feed" id="messagesFeed"></div>
+    </div>
+    <div class="panel">
+      <h2>Journal d'équipe <span class="chip" id="journalCount">0</span></h2>
+      <div class="terminal" id="journalFeed"></div>
+      <details class="logbox"><summary>Journal d'exécution du runner (log brut)</summary><pre id="logTail">—</pre></details>
+    </div>
+  </section>
+</main>
+</div>
+
+<div class="offline" id="offlineNote">Dashboard déconnecté du serveur — nouvel essai…</div>
+<div class="toast" id="toast"></div>
+
+<div class="modal" id="missionModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="modal-card">
+    <h2 id="modalTitle">Lancer une nouvelle mission</h2>
+    <p>Décrivez ce que l'escouade doit construire. Le coordinateur découpera en tranches légères et les deux codeurs s'enchaîneront.</p>
+    <textarea id="missionInput" placeholder="Ex. : Créer une petite API Flask de gestion de tâches avec tests pytest et README…"></textarea>
+    <div class="modal-opts">
+      <label><input type="checkbox" id="demoCheck"> Mode démo local (sans LLM, pour tester le dashboard)</label>
+      <label><input type="checkbox" id="freshCheck"> Repartir de zéro (archive le .equipe existant)</label>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" id="cancelMissionBtn">Annuler</button>
+      <button class="btn primary" id="launchMissionBtn">▶ Lancer la mission</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  let lastState = null, lastRunStatus = null, modalOpen = false, pollTimer = null, launching = false;
+
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const fmtTime = (utc) => { try { const d = new Date(utc); if (isNaN(d)) return '—'; return d.toLocaleTimeString('fr-FR', {hour12:false}); } catch(e){ return '—'; } };
+  const short = (v, n=120) => { const s = String(v ?? ''); return s.length > n ? s.slice(0,n) + '…' : s; };
+  const jdate = (ts) => { try { return new Date(ts*1000).toLocaleTimeString('fr-FR', {hour12:false}); } catch(e){ return ''; } };
+
+  function toast(msg, isErr=false) {
+    const t = $('toast'); t.textContent = msg; t.className = 'toast show' + (isErr ? ' err' : '');
+    clearTimeout(t._t); t._t = setTimeout(() => t.className = 'toast', 3600);
+  }
+
+  function setClock() {
+    const d = new Date(); $('clock').textContent = d.toLocaleTimeString('fr-FR', {hour12:false}) + ' · ' + d.toLocaleDateString('fr-FR');
+  }
+  setInterval(setClock, 1000); setClock();
+
+  function statusOf(state, run) {
+    const m = state?.etat?.mission || 'A_INITIALISER';
+    if (run?.managed?.running || run?.worker_alive || state?.run?.running || m === 'EN_COURS') return {label:'● en cours', cls:'mint'};
+    if (m === 'TERMINEE') return {label:'● terminée', cls:'mint'};
+    if (m === 'BLOQUEE') return {label:'● bloquée', cls:'red'};
+    if (m === 'ANNULEE') return {label:'● arrêtée', cls:'amber'};
+    if (run?.stop_requested) return {label:'● arrêt demandé', cls:'amber'};
+    return {label:'● en attente', cls:''};
+  }
+
+  function renderAgents(agents) {
+    const colors = {coordinateur:'var(--violet)', agentCodage1:'var(--cyan)', agentCodage2:'var(--mint)'};
+    const glows = {coordinateur:'rgba(154,140,255,.13)', agentCodage1:'rgba(99,200,255,.11)', agentCodage2:'rgba(98,240,197,.10)'};
+    const icons = {coordinateur:'C', agentCodage1:'01', agentCodage2:'02'};
+    $('agentsGrid').innerHTML = (agents || []).map(a => {
+      const dotCls = a.tone === 'working' ? '' : (a.tone === 'blocked' ? ' red' : (a.tone === 'review' || a.tone === 'ready' ? ' violet' : ' idle'));
+      return `<article class="panel agent" style="--agent-color:${colors[a.role]||'var(--mint)'};--agent-glow:${glows[a.role]||'transparent'}">
+        <div class="avatar">${esc(icons[a.role]||'?')}</div>
+        <div style="min-width:0;flex:1">
+          <div class="name">${esc(a.label)}</div>
+          <div class="role">${esc(a.role)}</div>
+          <div class="task">${esc(a.task)}</div>
+          <div class="state"><span class="pulse-dot${dotCls}"></span>${esc(a.status || 'attente')}</div>
+        </div>
+      </article>`;
+    }).join('') || '<div class="panel" style="padding:16px;color:var(--muted)">Aucun agent.</div>';
+  }
+
+  function taskCard(t) {
+    const badge = t.dernier_test && (t.dernier_test.commande || t.dernier_test.code !== null) ? (t.dernier_test.ok ? '<span class="testbadge ok">test ok</span>' : '<span class="testbadge ko">test échoue</span>') : '';
+    const files = (t.fichiers_autorises || []).length ? `<div class="files">${esc((t.fichiers_autorises || []).slice(0,3).join(' · '))}${(t.fichiers_autorises||[]).length>3?' …':''}</div>` : '';
+    const ret = t.retour_revue ? `<div class="retour">${esc(short(t.retour_revue, 220))}</div>` : '';
+    const dep = (t.depend_de || []).length ? `<div class="small">dépend de ${esc(t.depend_de.join(', '))}</div>` : '';
+    return `<div class="task ${esc(t.statut)}">
+      <div class="task-top"><span class="task-id">${esc(t.id)}</span><span class="prio ${esc(t.priorite)}">${esc(t.priorite)}</span></div>
+      <div class="task-title">${esc(t.titre)}</div>
+      <div class="task-foot">
+        <span class="assignee"><span class="dot ${t.assigne_a === 'agentCodage1' ? 'a1' : 'a2'}"></span>${esc(t.assigne_a)}</span>
+        ${badge}
+      </div>
+      ${files}${dep}${ret}
+    </div>`;
+  }
+
+  function renderBoard(tasks) {
+    const cols = [['todo','À faire'],['doing','En cours'],['review','En revue'],['done','Terminées'],['blocked','Bloquées']];
+    $('kanban').innerHTML = cols.map(([key,label]) => {
+      const items = (tasks || []).filter(t => t.statut === key);
+      return `<div class="col" data-col="${key}">
+        <div class="col-head"><span>${label}</span><span class="count">${items.length}</span></div>
+        <div class="col-body">${items.length ? items.map(taskCard).join('') : '<div class="empty">libre</div>'}</div>
+      </div>`;
+    }).join('');
+  }
+
+  function renderMessages(msgs) {
+    $('msgCount').textContent = (msgs || []).length;
+    $('messagesFeed').innerHTML = (msgs || []).length ? msgs.map(m => `<div class="msg">
+      <div class="mhead"><span><b style="color:var(--cyan)">${esc(m.de)}</b> → ${esc(m.a)}</span><span><span class="mtype">${esc(m.type)}</span>${m.tache ? ' · ' + esc(m.tache) : ''}</span></div>
+      <div class="mbody">${esc(m.corps || '')}</div>
+    </div>`).join('') : '<div class="empty">aucun message pour le moment</div>';
+  }
+
+  function renderJournal(journal) {
+    $('journalCount').textContent = (journal || []).length;
+    $('journalFeed').innerHTML = (journal || []).length ? journal.map(j => `<div class="jline evt-${esc(j.event)}"><span class="jt">${esc(fmtTime(j.ts))}</span><span class="ja">${esc(j.agent)}</span><span><span class="je">${esc(j.event)}</span> <span class="jd">${esc(j.detail)}</span></span></div>`).join('') : '<div class="empty" style="border:none">journal vide</div>';
+  }
+
+  function render(state, run) {
+    lastState = state; lastRunStatus = run;
+    const s = state.settings || {}, etat = state.etat || {};
+    $('modelChip').textContent = s.model || 'gpt-6-luna';
+    const mode = (state.run && state.run.mode) || (s.dry_run ? 'demo' : 'crewai');
+    $('modeChip').textContent = 'mode · ' + mode;
+    const st = statusOf(state, run);
+    const pill = $('statusPill'); pill.textContent = st.label; pill.className = 'chip ' + st.cls;
+    $('missionTitle').textContent = state.mission?.title || '—';
+    $('missionText').textContent = state.mission?.is_template ? 'Aucune mission chargée. Cliquez sur « Nouvelle mission » pour lancer l\'escouade.' : (state.mission?.text || '—');
+    $('projectPath').textContent = state.project_dir || '—';
+    $('phaseLabel').textContent = etat.phase || '—';
+    const rs = run?.run_state || state.run || {};
+    const cyc = rs.cycle ?? etat.cycle ?? 0, maxc = rs.max_cycles || s.max_cycles || '—';
+    $('cycleLabel').textContent = `${cyc} / ${maxc}`;
+    $('progressPct').textContent = (state.progress ?? 0) + '%';
+    $('progressBar').style.width = (state.progress ?? 0) + '%';
+    const c = state.counts || {};
+    $('statDone').textContent = c.done || 0; $('statDoing').textContent = c.doing || 0;
+    $('statReview').textContent = c.review || 0; $('statTodo').textContent = c.todo || 0;
+    $('statBlocked').textContent = c.blocked || 0;
+    $('statAttempts').textContent = (state.tasks || []).reduce((n,t) => n + (t.tentatives || 0), 0);
+    const running = run?.managed?.running || run?.worker_alive || rs.running;
+    const runLine = $('runStateLine');
+    if (running) runLine.innerHTML = `<span class="pulse-dot"></span>orchestrateur actif${rs.pid ? ' · pid ' + esc(rs.pid) : ''}${rs.last_action ? ' · ' + esc(short(rs.last_action, 70)) : ''}`;
+    else if (rs.exit_reason) runLine.innerHTML = `<span class="pulse-dot idle"></span>dernier run : ${esc(rs.exit_reason)}${rs.last_error ? ' · ' + esc(short(rs.last_error, 70)) : ''}`;
+    else runLine.innerHTML = '<span class="pulse-dot idle"></span>orchestrateur au repos';
+    $('generatedAt').textContent = state.generated_utc ? 'maj ' + fmtTime(state.generated_utc) : '';
+    $('stopBtn').disabled = !running;
+    renderAgents(state.agents || []);
+    renderBoard(state.tasks || []);
+    renderMessages(state.messages || []);
+    renderJournal(state.journal || []);
+    const logTail = run?.log_tail || '';
+    if ($('logTail').textContent !== logTail) $('logTail').textContent = logTail || '—';
+  }
+
+  async function refresh() {
+    try {
+      const [rs, rr] = await Promise.all([fetch('/api/state', {cache:'no-store'}), fetch('/api/run/status', {cache:'no-store'})]);
+      if (!rs.ok || !rr.ok) throw new Error('http');
+      const [state, run] = await Promise.all([rs.json(), rr.json()]);
+      $('offlineNote').style.display = 'none';
+      render(state, run);
+    } catch(e) {
+      $('offlineNote').style.display = 'block';
+    }
+  }
+
+  function schedule() { clearTimeout(pollTimer); pollTimer = setTimeout(async () => { await refresh(); schedule(); }, 1500); }
+
+  async function launchMission() {
+    if (launching) return;
+    const mission = $('missionInput').value.trim();
+    const demo = $('demoCheck').checked;
+    const fresh = $('freshCheck').checked;
+    if (!mission) { toast('Décris la mission avant de lancer.', true); return; }
+    launching = true; $('launchMissionBtn').disabled = true;
+    try {
+      const r = await fetch('/api/run/start', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({mission, fresh, demo})});
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.detail || 'Lancement impossible');
+      toast('Mission lancée — pid ' + (data.pid || '?'));
+      closeModal(); $('missionInput').value = '';
+      await refresh();
+    } catch(e) { toast(String(e.message || e), true); }
+    finally { launching = false; $('launchMissionBtn').disabled = false; }
+  }
+
+  async function stopRun() {
+    $('stopBtn').disabled = true;
+    try {
+      const r = await fetch('/api/run/stop', {method:'POST'});
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.detail || 'Arrêt impossible');
+      toast('Arrêt demandé — nettoyage en cours…');
+      await refresh();
+    } catch(e) { toast(String(e.message || e), true); }
+  }
+
+  function openModal() { modalOpen = true; $('missionModal').classList.add('open'); $('demoCheck').checked = !!(lastState?.settings?.dry_run); setTimeout(() => $('missionInput').focus(), 50); }
+  function closeModal() { modalOpen = false; $('missionModal').classList.remove('open'); }
+
+  $('newMissionBtn').addEventListener('click', openModal);
+  $('cancelMissionBtn').addEventListener('click', closeModal);
+  $('launchMissionBtn').addEventListener('click', launchMission);
+  $('stopBtn').addEventListener('click', stopRun);
+  $('missionModal').addEventListener('click', (e) => { if (e.target === $('missionModal')) closeModal(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modalOpen) closeModal(); if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && modalOpen) launchMission(); });
+  // Empêcher le vol de focus du polling
+  $('missionInput').addEventListener('input', () => {});
+
+  refresh(); schedule();
+})();
+</script>
+</body>
+</html>
