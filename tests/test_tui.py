@@ -150,6 +150,16 @@ class TuiTests(unittest.IsolatedAsyncioTestCase):
                 await pilot.pause()
                 cfg = json.loads((Path(tmp) / "opencode.json").read_text(encoding="utf-8"))
                 self.assertNotIn("demo", cfg["mcp"])
+                # /mcp sans argument ouvre l'onglet MCP et affiche modèles (dont memoire-partagee)
+                inp.value = "/mcp"
+                await pilot.press("enter")
+                await pilot.pause()
+                from textual.widgets import TabbedContent
+                tabs = app.query_one("#tabs", TabbedContent)
+                self.assertEqual(tabs.active, "mcp")
+                log_text = str(app.query_one("#mcp_log").renderable_text() if hasattr(app.query_one("#mcp_log"), "renderable_text") else "\n".join(str(line.text) for line in app.query_one("#mcp_log").lines))
+                self.assertIn("memoire-partagee", log_text)
+                self.assertIn("agentswired", log_text)
                 # Entrée invalide : pas de crash
                 inp.value = "/mcp add mauvais remote pas-une-url"
                 await pilot.press("enter")

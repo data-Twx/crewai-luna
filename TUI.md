@@ -41,14 +41,14 @@ crewai --help                                # aide de la TUI
 │ ◇ LUNA TUI  /chemin/projet  mode atelier (Atelier — Git auto)  git mission/… │  ← en-tête (2 lignes)
 │ mission: EN COURS  phase EXECUTION  cycle 2/40  tâches done 1 · doing 1 …    │
 ├───────────────────────────────────────────────────────────────────────────────┤
-│ Flux | Journal | Chat | Fichiers | Git                                         │  ← onglets F1–F5
+│ Flux | Journal | Chat | Fichiers | Git | MCP                                  │  ← onglets F1–F6
 │ [C] coordinateur (actif)  [01] agentCodage1 (actif — T-0002)  [02] …          │  ← agents (onglet Flux)
 │ DOING    T-0002 Créer le module luna …     agentCodage2 · P0                   │  ← tâches + tests
 │ DONE     T-0001 Créer le module hello …    test OK                             │
 ├───────────────────────────────────────────────────────────────────────────────┤
 │ ❯ [ Mission, message au coordinateur, ou /help … ]                            │  ← saisie (toujours là)
 ├───────────────────────────────────────────────────────────────────────────────┤
-│ Au repos — tape une mission… · /help · F1–F5 onglets · /quit                  │  ← aide contextuelle
+│ Au repos — tape une mission… · /help · F1–F6 onglets · /quit                  │  ← aide contextuelle
 │ Ctrl+Q Quitter  Ctrl+P Pause/Reprendre  Ctrl+S Shell  Ctrl+R Rafraîchir …      │  ← pied Textual
 └───────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -68,6 +68,7 @@ crewai --help                                # aide de la TUI
 | **Chat** | `F3` | Fil humain ↔ coordinateur (`.equipe/CHAT.jsonl`) + messages système du TUI (aide, statut, erreurs du runner). |
 | **Fichiers** | `F4` | Liste des fichiers du projet (`.equipe/`, `.git`, dépendances exclus). `↑↓` + `Entrée` = ouvre le fichier dans **`nano --view`** (lecture seule) en suspendant le TUI. |
 | **Git** | `F5` | Branche, propreté, modifications, branches, 10 derniers commits + panneau diff (après `/git diff`). |
+| **MCP** | `F6` | Serveurs MCP déclarés dans `opencode.json` du projet (type, état, commande/URL) et modèles prêts à ajouter (`memoire-partagee`, `agentswired`). `/mcp` sans argument ouvre cet onglet. |
 
 ---
 
@@ -91,7 +92,7 @@ L'historique de commandes n'est pas persistant (relance `/help` pour la liste).
 
 | Touche | Action |
 | --- | --- |
-| `F1` … `F5` | Aller à l'onglet Flux / Journal / Chat / Fichiers / Git |
+| `F1` … `F6` | Aller à l'onglet Flux / Journal / Chat / Fichiers / Git / MCP |
 | `Ctrl+P` | **Pause / Reprendre** (pause coopérative : le runner s'arrête au prochain point sûr, fichier `.equipe/PAUSE`) |
 | `Ctrl+S` | Ouvrir un **shell bash** interactif dans le projet (le TUI se suspend ; `exit` pour revenir) — refusé si une mission tourne |
 | `Ctrl+R` | Rafraîchir immédiatement tous les panneaux |
@@ -140,14 +141,14 @@ Le TUI sonde `.equipe/` toutes les **0,6 s** ; inutile de rafraîchir à la main
 ### MCP (`opencode.json` du projet)
 | Commande | Effet |
 | --- | --- |
-| `/mcp` | Lister les serveurs MCP du projet (`opencode.json`) avec type, état et commande/URL. |
+| `/mcp` | Ouvrir l'onglet **MCP** : serveurs du projet (`opencode.json`) + modèles disponibles (`memoire-partagee`, `agentswired`). |
 | `/mcp add <nom> local <commande…>` | Ajouter/remplacer un serveur local (commande découpée avec `shlex`, ex. `/mcp add demo local /usr/bin/python3 /tmp/serveur.py --arg`). |
 | `/mcp add <nom> remote <url>` | Ajouter/remplacer un serveur distant `http(s)://…`. |
 | `/mcp add memoire-partagee` | Ajouter le modèle local de la mémoire partagée (`memoire_mcp`, si présent à côté). |
 | `/mcp add agentswired` | Ajouter le modèle distant AgentsWired (`http://127.0.0.1:10240/mcp`). |
 | `/mcp remove <nom>` | Retirer un serveur MCP. |
 
-Le fichier `opencode.json` du projet est mis à jour en préservant les autres clés ; aucune donnée secrète (en-têtes/env) n'y est ajoutée par ces commandes. La TUI ne consomme pas ces MCP elle-même (ils sont destinés à OpenCode et aux autres clients MCP du projet).
+Le fichier `opencode.json` du projet est mis à jour en préservant les autres clés ; aucune donnée secrète (en-têtes/env) n'y est ajoutée par ces commandes. La TUI ne consomme pas ces MCP elle-même (ils sont destinés à OpenCode et aux autres clients MCP du projet). `memoire-partagee` n'apparaît dans les serveurs **du projet** que s'il y a été ajouté (`/mcp add memoire-partagee` ou bouton dashboard) : sa présence dans la config globale OpenCode/Codex ne la fait pas apparaître ici.
 
 ### Git (refusé pendant une mission, sauf `/git` pour consulter)
 | Commande | Effet |

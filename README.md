@@ -11,7 +11,7 @@ Version **Python / CrewAI** de l'équipe de trois agents (1 coordinateur + 2 cod
 - Tout l'état vit dans **`.equipe/`** dans le projet cible (`MISSION.md`, `ETAT.md`, `taches/`, `recu/`, `messages/`, `JOURNAL.md`, `RAPPORT_FINAL.md`, `BACKLOG.md`, etc.).
 - Un **dashboard FastAPI** (thème sombre « Luna ») affiche en direct : mission, progression, cartes des 3 agents, kanban des tranches, messages, journal, log du runner, et permet de **lancer / arrêter une mission**. Il se lance **depuis n'importe où** et propose un **sélecteur de répertoire** : parcourir le disque, choisir un dossier existant ou **créer un nouveau répertoire** (simple ou imbriqué) où vivra le projet ; la mission démarre ensuite dans ce dossier.
 - **Création de projet : local ou GitHub** : lors de la création d'un nouveau répertoire, une case « 🌐 Créer aussi sur GitHub » (dashboard, choix Privé/Public) ou le bouton `💻 Local seul` ↔ `🌐 GitHub (privé)` (TUI) crée aussi le dépôt GitHub, pousse le commit initial et configure `origin`. Jeton via `GITHUB_TOKEN`/`GH_TOKEN` ou `gh auth token` ; jamais stocké dans le projet.
-- **Serveurs MCP du projet** : bouton `🧩 MCP` (dashboard) ou commandes `/mcp` (TUI) pour lister/ajouter/retirer des serveurs dans `opencode.json` (local `command` ou remote `url`), avec boutons prêts à l'emploi `memoire-partagee` et `agentswired`.
+- **Serveurs MCP du projet** : onglet `F6` MCP + commandes `/mcp` (TUI) ou bouton `🧩 MCP` (dashboard) pour lister/ajouter/retirer des serveurs dans `opencode.json` (local `command` ou remote `url`), avec modèles prêts à l'emploi `memoire-partagee` et `agentswired`.
 - **Commande `crewai`** : `bash install.sh` installe `~/.local/bin/crewai` → depuis n'importe quel dossier projet, `crewai` lance directement Luna TUI.
 - **Git vivant & interactif** : dépôt initialisable depuis le dashboard, **branche `mission/<nom>-<horodatage>` créée automatiquement au lancement**, **commit automatique par tranche acceptée**, panneau Git complet (état, modifications, diff coloré, commits cliquables, branches, merge, revert sans réécriture, push avec confirmation). Désactivable par `TEAM_GIT_ENABLED=false`.
 - **Pause & chat coordinateur** : bouton **⏸ Pause / ▶ Reprendre** (pause coopérative entre deux étapes, sans tuer le process) et fil **« Coordinateur — chat humain »** ; les consignes sont injectées en priorité dans le prompt du coordinateur au prochain cycle, qui répond dans le chat.
@@ -227,7 +227,7 @@ crewai dashboard --project /mon/projet                        # (ou run, demo, i
 > `textual==8.2.8` est dans `requirements.txt` : relance `bash install.sh` (ou `.venv/bin/pip install -r requirements.txt`) si besoin.
 
 - **Principe** : au repos, tape une **mission** puis Entrée → elle démarre dans le projet (fresh) ; pendant une mission, tape simplement un **message** puis Entrée → il part au coordinateur (chat humain, traité au prochain cycle). Le runner tourne en sous-processus, le TUI observe `.equipe/` en temps réel (rafraîchissement 0,6 s).
-- **Onglets** : `F1` Flux (agents + tâches + tests + validation humaine), `F2` Journal, `F3` Chat coordinateur, `F4` Fichiers (Entrée = `nano --view` lecture seule), `F5` Git (état, branches, commits, diff).
+- **Onglets** : `F1` Flux (agents + tâches + tests + validation humaine), `F2` Journal, `F3` Chat coordinateur, `F4` Fichiers (Entrée = `nano --view` lecture seule), `F5` Git (état, branches, commits, diff), `F6` MCP (serveurs du projet + modèles `memoire-partagee`/`agentswired` ; `/mcp` l'ouvre).
 - **Touches** : `Ctrl+P` Pause/Reprendre (pause coopérative), `Ctrl+S` shell bash interactif dans le projet (suspend le TUI, `exit` pour revenir), `Ctrl+R` rafraîchir, `Ctrl+Q` quitter (arrête proprement la mission gérée).
 - **Bouton GitHub** : en bas à droite de la saisie, `💻 Local seul` ↔ `🌐 GitHub (privé)` ; activé, le prochain `/project` ou `/new` crée aussi le dépôt GitHub privé et pousse le commit initial.
 - **Commandes** (`/help` en jeu) :
@@ -279,7 +279,7 @@ crewai_equipe/
 │   ├── runner.py              # boucle coordinateur ↔ 2 codeurs, garde-fous, clôture
 │   ├── demo_brain.py          # cerveau démo déterministe (--demo)
 │   ├── dashboard.py           # FastAPI : page + API + sélecteur de projet + nano lecture seule (PTY/WS)
-│   ├── tui.py                 # Luna TUI (Textual) : mission/chat, pause, Git, fichiers/nano, shell, onglets F1–F5
+│   ├── tui.py                 # Luna TUI (Textual) : mission/chat, pause, Git, fichiers/nano, shell, onglets F1–F6 (dont MCP)
 │   ├── github_tools.py        # création dépôt GitHub (API REST) + commit initial + push HTTPS éphémère
 │   ├── mcp_tools.py           # gestion des serveurs MCP du projet dans opencode.json (list/add/remove/defaults)
 │   ├── memory_store.py        # mémoire partagée compressée (SQLite + raw/zlib/lzma), même base que memoire_mcp

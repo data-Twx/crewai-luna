@@ -68,12 +68,12 @@ HELP_TEXT = """Commandes Luna TUI
     Bouton [💻 Local seul]  clique pour basculer [🌐 GitHub (privé)] : lors d'un /project ou /new,
                             crée aussi le dépôt GitHub privé et pousse le commit initial
   MCP (opencode.json du projet)
-    /mcp                    lister les serveurs MCP du projet
+    /mcp                    afficher l'onglet MCP (serveurs du projet + modèles disponibles)
     /mcp add <nom> local <commande…>      ajouter un serveur local (ex. /mcp add demo local /usr/bin/python /tmp/s.py)
     /mcp add <nom> remote <url>           ajouter un serveur distant (ex. /mcp add wire remote http://127.0.0.1:10240/mcp)
     /mcp add memoire-partagee | agentswired   modèles prêts à l'emploi
     /mcp remove <nom>       retirer un serveur MCP
-Touches : F1 Flux · F2 Journal · F3 Chat · F4 Fichiers · F5 Git · Ctrl+R rafraîchir · Ctrl+P pause · Ctrl+S shell
+Touches : F1 Flux · F2 Journal · F3 Chat · F4 Fichiers · F5 Git · F6 MCP · Ctrl+R rafraîchir · Ctrl+P pause · Ctrl+S shell
 """
 
 
@@ -129,6 +129,7 @@ class LunaTUI(App):
     #files_hint { height: 1; color: #5d688a; padding: 0 1; }
     #git_info { height: 1fr; background: #070c18; border: round #263252; padding: 0 1; }
     #git_diff { height: 1fr; background: #05070f; border: round #263252; padding: 0 1; }
+    #mcp_log { height: 1fr; background: #070c18; border: round #263252; padding: 0 1; }
     #prompt_bar {
         height: auto; padding: 0 1; background: #0d1326; border-top: solid #263252;
     }
@@ -154,6 +155,7 @@ class LunaTUI(App):
         Binding("f3", "show_tab('chat')", "Chat"),
         Binding("f4", "show_tab('files')", "Fichiers"),
         Binding("f5", "show_tab('git')", "Git"),
+        Binding("f6", "show_tab('mcp')", "MCP"),
     ]
 
     def __init__(self, settings: Settings, demo: bool = False, env_overrides: dict[str, str] | None = None,
@@ -177,6 +179,7 @@ class LunaTUI(App):
         self._chat_seen = 0
         self._tasks_key = ""
         self._git_key = ""
+        self._mcp_key = ""
         self._files: list[str] = []
         self._git_diff_text = ""
         self._git_diff_title = ""
@@ -233,6 +236,8 @@ class LunaTUI(App):
             with TabPane("Git", id="git"):
                 yield RichLog(id="git_info", markup=True, wrap=True)
                 yield RichLog(id="git_diff", markup=True, wrap=True)
+            with TabPane("MCP", id="mcp"):
+                yield RichLog(id="mcp_log", markup=True, wrap=True)
         with Horizontal(id="prompt_bar"):
             yield Static("❯", id="prompt_label")
             yield Input(placeholder="Mission, message au coordinateur, ou /help …", id="prompt")
@@ -290,6 +295,7 @@ class LunaTUI(App):
             self._render_chat(store, exists, force)
             self._render_files(store, exists, force)
             self._render_git(force)
+            self._render_mcp(store, exists, force)
             self._update_hint(running, paused, etat)
         except Exception as exc:  # pragma: no cover - garde-fou TUI
             try:
@@ -505,6 +511,40 @@ class LunaTUI(App):
                 diff_log.write(f"[{style}]{escape(line)}[/]")
         else:
             diff_log.write("[dim]Aucun diff affiché — lance /git diff pour voir les modifications en cours.[/]")
+
+    def _render_mcp(self, store: EquipeStore, exists: bool, force: bool) -> None:
+        try:
+            servers = mcp_tools.list_servers(self.project_dir)
+            defaults = mcp_tools.available_defaults(self.project_dir)
+            err = ""
+        except Exception as exc:
+            servers, defaults, err = [], [], f"{type(exc).__name__}: {exc}"
+        key = json.dumps({"s": servers, "d": [d["name"] for d in defaults], "e": err}, sort_keys=True, ensure_ascii=False)
+        if not force and key == self._mcp_key:
+            return
+        self._mcp_key = key
+        log = self.query_one("#mcp_log", RichLog)
+        log.clear()
+        log.write("[bold #9a8cff]◆ Serveurs MCP du projet[/] [dim](opencode.json)[/]")
+        if err:
+            log.write(f"[#ff6b7a]opencode.json illisible : {escape(err)}[/]")
+        elif not servers:
+            log.write("  [dim]Aucun serveur MCP ajouté à ce projet pour l'instant.[/]")
+        else:
+            for s in servers:
+                color = "#ffcf6b" if s["type"] == "remote" else "#62f0c5"
+                target = s.get("url") if s["type"] == "remote" else " ".join(s.get("command", []))
+                state = "on" if s.get("enabled", True) else "off"
+                log.write(f"  [{color}]●[/] [bold]{escape(s['name'])}[/] [dim][{escape(s['type'])} · {state}][/] {escape(target)}")
+        log.write("\n[bold #63c8ff]Modèles prêts à ajouter[/]")
+        if defaults:
+            for d in defaults:
+                log.write(f"  [dim]/mcp add {escape(d['name'])}[/]  [dim]— {escape(d.get('description', ''))}[/]")
+        else:
+            log.write("  [dim](aucun modèle détecté)[/]")
+        log.write("\n[dim]Ajouter : /mcp add <nom> local <commande…> · /mcp add <nom> remote <url> · /mcp add memoire-partagee · /mcp add agentswired[/]")
+        log.write("[dim]Retirer : /mcp remove <nom>[/]")
+        log.write("[dim]ℹ memoire-partagee est aussi installée globalement (OpenCode/Codex) ; cet onglet ne montre que les serveurs écrits dans le opencode.json de CE projet. Utilise /mcp add memoire-partagee pour l'y ajouter.[/]")
 
     def _update_hint(self, running: bool, paused: bool, etat: dict) -> None:
         if paused:
@@ -750,6 +790,7 @@ class LunaTUI(App):
         self._chat_seen = 0
         self._tasks_key = ""
         self._git_key = ""
+        self._mcp_key = ""
         self._files = []
         self._git_diff_text = ""
         self._git_diff_title = ""
@@ -782,21 +823,8 @@ class LunaTUI(App):
     def _cmd_mcp(self, arg: str) -> None:
         project = self.project_dir
         if not arg:
-            try:
-                servers = mcp_tools.list_servers(project)
-            except ValueError as exc:
-                self.notify_err(str(exc))
-                return
-            lines = ["Serveurs MCP (opencode.json) :"]
-            if not servers:
-                lines.append("  (aucun)")
-            for s in servers:
-                target = s["url"] if s["type"] == "remote" else " ".join(s["command"])
-                lines.append(f"  - {s['name']} [{s['type']}{'' if s['enabled'] else ', off'}] {target}")
-            lines.append("Ajouter : /mcp add <nom> local <commande…> | /mcp add <nom> remote <url> | /mcp add memoire-partagee | /mcp add agentswired")
-            lines.append("Retirer : /mcp remove <nom>")
-            self.action_show_tab("chat")
-            self._write_system("\n".join(lines))
+            self.action_show_tab("mcp")
+            self.refresh_state(force=True)
             return
         parts = arg.split(maxsplit=2)
         sub = parts[0].lower()
