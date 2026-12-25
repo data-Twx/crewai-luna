@@ -657,6 +657,49 @@ class EquipeStore:
                 return True
         return False
 
+    def reference_contents(self, patterns: list[str], hint_text: str = "", max_files: int = 6,
+                           max_per_file: int = 6000, max_total: int = 16000) -> str:
+        """Contenus en LECTURE SEULE des fichiers du projet hors périmètre d'écriture (ex. consigne.md, docs, configs).
+        Priorise les fichiers mentionnés dans la tâche (hint_text), puis les autres fichiers texte du projet.
+        """
+        all_files = [f for f in self.project_tree(max_entries=500) if not self.path_allowed(f, patterns)]
+        if not all_files:
+            return ""
+        hint = (hint_text or "").lower()
+        def rank(rel: str) -> tuple[int, str]:
+            base = rel.lower()
+            mentioned = base in hint or Path(base).name in hint
+            return (0 if mentioned else 1, rel)
+        chunks: list[str] = []
+        total = 0
+        count = 0
+        for rel in sorted(all_files, key=rank):
+            if count >= max_files:
+                break
+            p = self.project_dir / rel
+            try:
+                raw = p.read_bytes()
+            except Exception:
+                continue
+            if b"\x00" in raw[:2048]:
+                continue
+            text = raw.decode("utf-8", errors="replace")
+            if not text.strip():
+                continue
+            if len(text) > max_per_file:
+                text = text[:max_per_file] + "\n…[tronqué]"
+            block = f"### {rel}\n```\n{text}\n```"
+            if total + len(block) > max_total:
+                if not chunks:
+                    chunks.append(block[:max_total] + "\n…[tronqué]")
+                else:
+                    chunks.append("…[autres fichiers de référence tronqués]")
+                break
+            chunks.append(block)
+            total += len(block)
+            count += 1
+        return "\n\n".join(chunks)
+
     def allowed_existing_contents(self, patterns: list[str], max_per_file: int = 8000, max_total: int = 24000) -> str:
         chunks: list[str] = []
         total = 0

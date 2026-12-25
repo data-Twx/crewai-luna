@@ -284,7 +284,7 @@ cd /home/datatwix/devellopement/promptmanager/crewai_equipe
 ```
 
 `tests/test_tui.py` vérifie sans terminal réel (Textual `run_test`) : composition des onglets/en-tête, `/mode`, `/help`, `/chat`, `/project` (création du répertoire + `.equipe`), lancement d'une mission démo par simple saisie jusqu'à `TERMINEE`, `/git init` + `/git commit` + `/git diff`, `/approve` et `/reject`, bouton GitHub + création de projet (mock), commandes `/mcp` (ajout/retrait/modèle).
-La suite complète (`discover -s tests`) compte **50 tests** (dont `test_github_tools.py`, `test_mcp_tools.py`, `test_launcher.py` pour la commande `crewai`).
+La suite complète (`discover -s tests`) compte **53 tests** (dont `test_github_tools.py`, `test_mcp_tools.py`, `test_launcher.py` pour la commande `crewai`).
 
 ---
 

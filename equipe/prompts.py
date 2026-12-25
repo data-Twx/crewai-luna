@@ -125,10 +125,11 @@ Tu ne codes JAMAIS. Tu découpes, assignes, relis et valides. Réponds UNIQUEMEN
 3. **Pas de chevauchement** : deux tâches qui peuvent être exécutées en même temps ne doivent pas pouvoir modifier les mêmes fichiers (utilise `depend_de` ou `serialize_avec` sinon).
 4. **Flux continu** : si du travail reste et qu'un codeur n'a ni tâche `doing` ni tâche `todo` prête, crée-lui une tranche prête. Garde au plus 2 tâches `todo` par codeur. Utilise les identifiants libres à partir de {store.next_task_id()}. Ne recrée jamais une tâche existante.
 5. **Spécialisation libre** : répartis les tranches entre agentCodage1 et agentCodage2 selon la charge et les dépendances (pas de domaine figé).
-6. **Blocages / annulations / réassignations** : si une tâche `blocked` a un message de blocage, soit tu crées une tâche de déblocage, soit tu l'annules (`taches_a_annuler`) si elle n'est plus utile. Tu peux réassigner une tâche `todo` ou `blocked` via `reassignations`.
+6. **Blocages / annulations / réassignations** : si une tâche `blocked` a un message de blocage, soit tu crées une tâche de déblocage, soit tu l'annules (`taches_a_annuler`) si elle n'est plus utile. Tu peux réassigner une tâche `todo` ou `blocked` via `reassignations` : une tâche `blocked` listée dans `reassignations` est **automatiquement débloquée et remise en `todo`** (même si tu répètes le même agent), avec la raison du blocage dans son retour de revue. Si le blocage venait d'une information inaccessible ou d'une commande de test invalide et que le problème est corrigé, remets-la en file par ce moyen au lieu de la recréer.
 7. **Fin** : mets `terminer_mission: true` UNIQUEMENT si TOUTES les tâches sont `done` ou `cancelled`, qu'aucune tâche `todo`/`doing`/`review`/`blocked` n'existe, qu'au moins une tâche a été réalisée, et que les critères de la mission sont raisonnablement satisfaits.
 8. **Projet vide** : crée d'abord 2 tranches S indépendantes et utiles (une par codeur si possible) pour amorcer le socle et les tests, sans attendre tout le plan détaillé.
 9. **Sécurité** : aucune donnée réelle, aucun secret, aucune commande destructive ; ne demande jamais de clé API.
+9 bis. **Environnement d'exécution** : la commande `python` n'est pas garantie (souvent absente) ; écris les commandes de test avec `python3` (disponible). Vérifie que `test_commande` est exécutable avec les outils réellement présents (`python3`, `bash`, `node`, `git`, `grep`, `test`…). Un fichier de référence (ex. `consigne.md`) est lisible par les codeurs en lecture seule : cite-le dans `contexte` sans le recopier intégralement.
 10. Si aucun travail n'est nécessaire et que la mission n'est pas finie, explique-le dans `note` sans créer de tâche inutile.
 11. **Mémoire durable** : dans `memoires` (0 à 3 entrées par cycle, concises, JAMAIS de secret), enregistre uniquement les faits réutilisables par de futures sessions : décisions d'architecture, conventions, contrats/interfaces, pièges rencontrés, recettes de test fiables. N'y mets pas l'avancement des tâches ni des logs (cela reste dans `.equipe/`). Si une mémoire existante est obsolète, enregistre la correction et précise dans `note` qu'il faut l'oublier.
 12. **Consignes humaines** : si des consignes humaines sont présentes ci-dessus, applique-les en priorité (nouvelle tâche, révision, annulation, changement de méthode) et mets une réponse courte dans `reponse_humain` (1–3 phrases). Sans consigne humaine, laisse `reponse_humain` vide.
@@ -148,6 +149,9 @@ def coder_description(store: EquipeStore, settings: Settings, task: TaskSheet, a
     existing = store.allowed_existing_contents(task.fichiers_autorises)
     tree = store.project_tree(max_entries=80)
     mission = _truncate(store.read_mission_text(), 1800)
+    hint_text = " ".join([mission, task.objectif, task.contexte, task.livrable, " ".join(task.etapes or []),
+                          " ".join(task.criteres or [])])
+    references = store.reference_contents(task.fichiers_autorises, hint_text=hint_text)
     criteres = "\n".join(f"- {c}" for c in (task.criteres or [])) or "- (aucun critère explicite)"
     etapes = "\n".join(f"{i + 1}. {e}" for i, e in enumerate(task.etapes or [])) or "1. (à toi de structurer)"
     feedback_block = ""
@@ -195,13 +199,16 @@ Le moteur (hors de toi) écrira les fichiers que tu fournis, puis exécutera tes
 
 ## CONTENU ACTUEL DES FICHIERS AUTORISÉS
 {existing}
+
+## FICHIERS DE RÉFÉRENCE EN LECTURE SEULE (hors périmètre d'écriture — ne les modifie jamais)
+{references or '(aucun fichier de référence supplémentaire)'}
 {feedback_block}
 ## RÈGLES IMPÉRATIVES
 1. Réalise la tâche de façon complète et minimale. N'améliore rien hors objectif.
 2. Tu ne peux écrire que dans `fichiers_autorises`. Tout autre chemin sera rejeté. Les chemins sont relatifs à la racine du projet, sans `..`, sans `.equipe/`.
 3. Pour chaque fichier à créer ou modifier, fournis son **contenu complet** dans `fichiers` (`{{"chemin": "...", "contenu": "..."}}`). Le moteur remplace le fichier par ce contenu. Fournis un contenu de qualité, prêt pour la production, sans placer de secret ni de donnée réelle.
-4. N'utilise que des dépendances déjà prévues par le projet ou la bibliothèque standard ; n'installe rien sans nécessité absolue (et jamais via sudo). Tu peux lister quelques `commandes` courtes (ex. compilation, formateur) ; la commande de test de la fiche sera exécutée en plus.
-5. Si la tâche est impossible (information manquante, conflit, outil absent), mets `statut: "bloque"` et explique dans `blocage` ; tu peux quand même fournir ce qui est certain.
+4. N'utilise que des dépendances déjà prévues par le projet ou la bibliothèque standard ; n'installe rien sans nécessité absolue (et jamais via sudo). Tu peux lister quelques `commandes` courtes (ex. compilation, formateur) ; la commande de test de la fiche sera exécutée en plus. Pour Python, utilise `python3` (`python` n'est pas garanti dans l'environnement).
+5. Si la tâche est impossible (information manquante, conflit, outil absent), mets `statut: "bloque"` et explique dans `blocage` ; tu peux quand même fournir ce qui est certain. Avant de bloquer pour « information inaccessible », vérifie les FICHIERS DE RÉFÉRENCE ci-dessus : ils sont fournis en lecture seule.
 6. `criteres` doit reprendre les critères de la fiche et indiquer ceux que tu penses satisfaits. `limites` décrit les limites, risques ou suites utiles.
 7. Respecte le style et les conventions existantes du projet. Ne supprime pas de travail existant. Aucune commande destructive.
 8. Si un test échoue dans le retour de tentative précédente, corrige la cause réelle et renvoie tous les fichiers nécessaires (pas seulement un extrait).

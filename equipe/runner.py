@@ -10,6 +10,7 @@ import fnmatch
 import json
 import os
 import re
+import shutil
 import subprocess
 import time
 from datetime import datetime, timezone
@@ -47,6 +48,16 @@ FORBIDDEN_COMMANDS = [
     (r"\bgit\s+reset\s+--hard\b", "git reset --hard interdit"),
     (r"\bgit\s+clean\s+-[a-zA-Z]*f", "git clean -f interdit"),
 ]
+
+
+def normalize_test_command(command: str) -> str:
+    """Remplace un `python ...` initial par `python3 ...` si `python` est absent de l'environnement."""
+    cmd = (command or "").strip()
+    if not cmd or not re.match(r"^python(\s|$)", cmd):
+        return cmd
+    if shutil.which("python") is None and shutil.which("python3"):
+        return re.sub(r"^python(?=\s|$)", "python3", cmd, count=1)
+    return cmd
 
 
 def command_is_forbidden(command: str) -> str | None:
@@ -369,17 +380,39 @@ class TeamRunner:
                 store.send_message("coordinateur", task.assigne_a, "information", task_id,
                                    f"{task_id} annulée par le coordinateur : ne la traite plus.")
 
-        # 3. Réassignations
+        # 3. Réassignations (une tâche blocked est débloquée et remise en todo, même vers le même agent)
         valid_agents = set(AGENTS)
         for reass in decision.reassignations:
             task = store.get_task(reass.task_id)
-            if task and task.assigne_a != reass.assigne_a and reass.assigne_a in valid_agents and task.statut in ("todo", "blocked"):
-                old = task.assigne_a
+            if not task or reass.assigne_a not in valid_agents or task.statut not in ("todo", "blocked"):
+                continue
+            old_agent = task.assigne_a
+            changed = old_agent != reass.assigne_a
+            was_blocked = task.statut == "blocked"
+            if not changed and not was_blocked:
+                continue
+            reason = ""
+            if was_blocked:
+                note = store.bloquees_dir / f"{task.id}.md"
+                try:
+                    raw = note.read_text(encoding="utf-8", errors="replace")
+                    m = re.search(r"## Raison\s*\n(.*?)(?:\n## |\Z)", raw, re.S)
+                    reason = re.sub(r"\s+", " ", (m.group(1) if m else raw)).strip()[:400]
+                    note.unlink()
+                except OSError:
+                    pass
+                task.statut = "todo"
+                task.debut_utc = ""
+                task.fin_utc = ""
+                task.retour_revue = ("Tâche débloquée et remise en file. " + (f"Raison du blocage précédent : {reason}. " if reason else "")
+                                     + "Reprends la fiche ; les fichiers de référence sont fournis en lecture seule.")
+                store.append_journal("coordinateur", "reprise", f"{task.id} débloquée → todo pour {reass.assigne_a}")
+            if changed:
                 task.assigne_a = reass.assigne_a
-                store.write_task(task)
-                store.append_journal("coordinateur", "reassignation", f"{task.id} {old} → {task.assigne_a}")
-                store.send_message("coordinateur", task.assigne_a, "information", task.id,
-                                   f"Nouvelle tranche assignée : {task.id} — {task.titre}. Lis la fiche.")
+                store.append_journal("coordinateur", "reassignation", f"{task.id} {old_agent} → {task.assigne_a}")
+            store.write_task(task)
+            store.send_message("coordinateur", task.assigne_a, "information", task.id,
+                               f"Tranche {'réassignée' if changed else 'débloquée'} : {task.id} — {task.titre}. Lis la fiche et exécute-la.")
 
         # 4. Création de tâches
         existing = {t.id for t in store.list_tasks()}
@@ -417,7 +450,7 @@ class TeamRunner:
                 id=new_id, titre=spec.titre[:120], statut="todo", assigne_a=spec.assigne_a,
                 priorite=priority, taille="S", depend_de=deps,
                 serialize_avec=[s for s in spec.serialize_avec if s in existing or s in used_ids],
-                fichiers_autorises=files[:5], test_commande=(spec.test_commande or "").strip(),
+                fichiers_autorises=files[:5], test_commande=normalize_test_command(spec.test_commande or ""),
                 objectif=spec.objectif or spec.titre,
                 contexte=spec.contexte, etapes=list(spec.etapes), livrable=spec.livrable,
                 criteres=list(spec.criteres),

@@ -359,7 +359,7 @@ cd crewai_equipe
 - `test_mcp_tools.py` : `opencode.json` — ajout local/remote, remplacement, suppression, modèles `memoire-partagee`/`agentswired`, validations et préservation des autres clés.
 - `test_launcher.py` : la commande `crewai` lance l'aide TUI et route `dashboard`/`run`/etc. vers `main.py`.
 
-Résultat attendu : `Ran 50 tests ... OK` (les warnings de dépréciation CrewAI sont normaux).
+Résultat attendu : `Ran 53 tests ... OK` (les warnings de dépréciation CrewAI sont normaux).
 
 ---
 
