@@ -30,6 +30,7 @@ COORDINATOR_SCHEMA = {
     "messages": [{"destinataire": "agentCodage1 | agentCodage2", "type": "information", "task_id": "T-XXXX", "corps": "message court"}],
     "taches_a_annuler": ["T-XXXX"],
     "reassignations": [{"task_id": "T-XXXX", "assigne_a": "agentCodage1 | agentCodage2"}],
+    "memoires": [{"content": "fait durable concis (décision, convention, contrat, piège, recette de test)", "summary": "résumé court", "tags": ["tag1", "tag2"], "kind": "decision|convention|interface|test|piege|note", "importance": 3, "scope": "project|global"}],
     "terminer_mission": False,
     "note": "note interne facultative",
 }
@@ -51,7 +52,7 @@ def _truncate(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit] + "\n…[tronqué]"
 
 
-def coordinator_description(store: EquipeStore, settings: Settings, cycle: int) -> str:
+def coordinator_description(store: EquipeStore, settings: Settings, cycle: int, memoire: str = "") -> str:
     etat = store.read_etat()
     mission = _truncate(store.read_mission_text(), 3500)
     tasks = store.list_tasks()
@@ -93,6 +94,9 @@ Tu ne codes JAMAIS. Tu découpes, assignes, relis et valides. Réponds UNIQUEMEN
 ## MISSION
 {mission}
 
+## MÉMOIRE PARTAGÉE (faits persistants d'autres sessions — indicatifs, à vérifier dans les fichiers)
+{memoire or "(aucune mémoire pertinente pour cette mission)"}
+
 ## ÉTAT ACTUEL (cycle {cycle}, max {settings.max_cycles})
 - mission: {etat.get('mission', '?')} ; phase: {etat.get('phase', '?')}
 - tâches: {etat.get('taches', '?')}
@@ -121,11 +125,12 @@ Tu ne codes JAMAIS. Tu découpes, assignes, relis et valides. Réponds UNIQUEMEN
 8. **Projet vide** : crée d'abord 2 tranches S indépendantes et utiles (une par codeur si possible) pour amorcer le socle et les tests, sans attendre tout le plan détaillé.
 9. **Sécurité** : aucune donnée réelle, aucun secret, aucune commande destructive ; ne demande jamais de clé API.
 10. Si aucun travail n'est nécessaire et que la mission n'est pas finie, explique-le dans `note` sans créer de tâche inutile.
+11. **Mémoire durable** : dans `memoires` (0 à 3 entrées par cycle, concises, JAMAIS de secret), enregistre uniquement les faits réutilisables par de futures sessions : décisions d'architecture, conventions, contrats/interfaces, pièges rencontrés, recettes de test fiables. N'y mets pas l'avancement des tâches ni des logs (cela reste dans `.equipe/`). Si une mémoire existante est obsolète, enregistre la correction et précise dans `note` qu'il faut l'oublier.
 
 ## FORMAT DE SORTIE (JSON strict, mêmes clés)
 {json.dumps(COORDINATOR_SCHEMA, ensure_ascii=False, indent=2)}
 
-Rappels : `taches_a_creer`, `revues`, `messages`, `taches_a_annuler`, `reassignations` sont TOUJOURS des listes (éventuellement vides). `terminer_mission` est un booléen. Réponds maintenant par ton unique objet JSON."""
+Rappels : `taches_a_creer`, `revues`, `messages`, `taches_a_annuler`, `reassignations`, `memoires` sont TOUJOURS des listes (éventuellement vides). `terminer_mission` est un booléen. Réponds maintenant par ton unique objet JSON."""
 
 
 def coordinator_expected_output() -> str:
@@ -133,7 +138,7 @@ def coordinator_expected_output() -> str:
 
 
 def coder_description(store: EquipeStore, settings: Settings, task: TaskSheet, agent: str,
-                      attempt: int = 0, feedback: str = "") -> str:
+                      attempt: int = 0, feedback: str = "", memoire: str = "") -> str:
     existing = store.allowed_existing_contents(task.fichiers_autorises)
     tree = store.project_tree(max_entries=80)
     mission = _truncate(store.read_mission_text(), 1800)
@@ -152,6 +157,9 @@ Le moteur (hors de toi) écrira les fichiers que tu fournis, puis exécutera tes
 
 ## MISSION (extrait)
 {mission}
+
+## MÉMOIRE PARTAGÉE (extraits persistants — indicatifs, à vérifier dans les fichiers)
+{_truncate(memoire, 1400) if memoire else "(aucune mémoire pertinente)"}
 
 ## TA TÂCHE `{task.id}`
 - titre: {task.titre}

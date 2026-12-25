@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from .demo_brain import demo_coder, demo_coordinator
+from .memory_store import MemoryStore
 from .schemas import (
     CoderResult,
     CoordinatorDecision,
@@ -131,7 +132,10 @@ class TeamRunner:
             pid=os.getpid(),
             started_utc=now_utc(),
             updated_utc=now_utc(),
+            memory_enabled=bool(settings.memory_enabled),
+            memory_context_chars=0,
         )
+        self.memory_block = ""
 
     # ------------------------------------------------------------------ state
     @property
@@ -156,18 +160,66 @@ class TeamRunner:
     def stop_requested(self) -> bool:
         return self.stop_path.exists()
 
+    # ------------------------------------------------------------------ mémoire partagée
+    def _memory_store(self) -> MemoryStore | None:
+        if not self.settings.memory_enabled:
+            return None
+        try:
+            return MemoryStore(self.settings.memory_db, default_project=str(self.store.project_dir.resolve()))
+        except Exception as exc:
+            self.store.append_journal("coordinateur", "memoire-indisponible", f"{type(exc).__name__}: {str(exc)[:180]}")
+            return None
+
+    def load_memory_context(self) -> str:
+        ms = self._memory_store()
+        if ms is None:
+            return ""
+        mission = self.store.read_mission_text()
+        query = (self.store.mission_title() + " " + mission[:700]).strip()
+        try:
+            block = ms.context(query, project=str(self.store.project_dir.resolve()),
+                               limit=self.settings.memory_limit, max_chars=self.settings.memory_context_chars)
+        except Exception as exc:
+            self.store.append_journal("coordinateur", "memoire-erreur", f"lecture : {type(exc).__name__}: {str(exc)[:160]}")
+            return ""
+        if not block or block.startswith("Aucune mémoire"):
+            return ""
+        self.store.append_journal("coordinateur", "memoire-chargee", f"{len(block)} caractères de mémoire pertinente injectés")
+        return block
+
+    def _save_memory(self, content: str, summary: str = "", tags: list[str] | None = None, kind: str = "note",
+                     importance: int = 3, scope: str = "project") -> str:
+        ms = self._memory_store()
+        if ms is None:
+            return ""
+        try:
+            rec = ms.save(content, summary=summary, tags=tags or [], scope=scope,
+                          project=str(self.store.project_dir.resolve()), source="crewai-runner",
+                          kind=kind, importance=importance)
+            ref = rec.get("ref", "")
+            if ref:
+                self.store.append_journal("coordinateur", "memoire", f"{ref} ({rec.get('kind')}) — {str(summary or content)[:160]}")
+                self.state.memory_last_ref = ref
+            return ref
+        except ValueError as exc:
+            self.store.append_journal("coordinateur", "memoire-refusee", str(exc)[:200])
+            return ""
+        except Exception as exc:
+            self.store.append_journal("coordinateur", "memoire-erreur", f"écriture : {type(exc).__name__}: {str(exc)[:160]}")
+            return ""
+
     # ------------------------------------------------------------------ LLM wrappers
     def _call_coordinator(self, cycle: int) -> CoordinatorDecision:
         if self.demo:
             return demo_coordinator(self.store)
         from .crew import run_coordinator
-        return run_coordinator(self.settings, self.store, cycle)
+        return run_coordinator(self.settings, self.store, cycle, memoire=self.memory_block)
 
     def _call_coder(self, task: TaskSheet, agent: str, attempt: int, feedback: str) -> CoderResult:
         if self.demo:
             return demo_coder(self.store, task, agent)
         from .crew import run_coder
-        return run_coder(self.settings, self.store, task, agent, attempt=attempt, feedback=feedback)
+        return run_coder(self.settings, self.store, task, agent, attempt=attempt, feedback=feedback, memoire=self.memory_block)
 
     # ------------------------------------------------------------------ mission start / reset
     def recover_previous_run(self) -> None:
@@ -315,6 +367,11 @@ class TeamRunner:
         # 5. Messages
         for msg in decision.messages:
             store.send_message("coordinateur", msg.destinataire, msg.type or "information", msg.task_id, msg.corps)
+
+        # 5 bis. Mémoire durable proposée par le coordinateur (max 5 par cycle, refus des secrets)
+        for note in decision.memoires[:5]:
+            self._save_memory(note.content, summary=note.summary, tags=note.tags, kind=note.kind,
+                              importance=note.importance, scope=note.scope)
 
         # 6. État / note
         if decision.objectif_court:
@@ -592,6 +649,25 @@ class TeamRunner:
             "- Écritures limitées aux `fichiers_autorises` de chaque fiche de tâche.",
             "",
         ]
+        # 6. Capitalisation automatique en mémoire partagée (projet)
+        memory_ref = ""
+        if self.settings.memory_enabled:
+            task_lines = "; ".join(f"{t.id}:{t.statut}" for t in tasks[:12])
+            tests_ok = sum(1 for t in tasks if (store.read_runtime(t.id).get("test") or {}).get("ok"))
+            mission_short = store.read_mission_text()[:500].replace("\n", " ")
+            memory_content = (
+                f"Mission CrewAI terminée : « {store.mission_title()} ». "
+                f"Demande : {mission_short} "
+                f"Tâches : {counts.get('done', 0)} terminée(s)/{len(tasks)} ({task_lines}). "
+                f"Tests OK : {tests_ok}/{len(tasks)}. Livrables : {', '.join(seen_files[:15]) or 'voir rapports'}. "
+                f"Modèle : {self.settings.model}."
+            )
+            tags = ["crewai", "mission", re.sub(r"[^a-z0-9]+", "-", self.store.project_dir.name.lower()).strip("-") or "projet"]
+            memory_ref = self._save_memory(memory_content, summary=f"Bilan mission : {store.mission_title()}"[:200],
+                                           tags=tags, kind="mission", importance=4, scope="project")
+        if memory_ref:
+            lines += ["", "## Mémoire partagée", "",
+                      f"- Bilan enregistré dans la mémoire partagée : `{memory_ref}` (base `{self.settings.memory_db}`)."]
         store.path("RAPPORT_FINAL.md").write_text("\n".join(lines), encoding="utf-8")
         store.append_journal("coordinateur", "fin", f"Mission TERMINEE — {counts.get('done', 0)} tâche(s) terminée(s)")
         etat = store.read_etat()
@@ -629,6 +705,14 @@ class TeamRunner:
             encoding="utf-8",
         )
         store.append_journal("coordinateur", "blocage", f"{raison} — {detail[:300]}")
+        if self.settings.memory_enabled:
+            self._save_memory(
+                f"Mission CrewAI bloquée : « {store.mission_title()} » — raison : {raison}. Détail : {detail[:600]}. "
+                f"À reprendre après résolution (projet {self.store.project_dir}).",
+                summary=f"Piège/blocage mission : {raison}"[:200],
+                tags=["crewai", "blocage", re.sub(r"[^a-z0-9]+", "-", self.store.project_dir.name.lower()).strip("-") or "projet"],
+                kind="piege", importance=3, scope="project",
+            )
         for agent in AGENTS:
             store.send_message("coordinateur", agent, "fin", "MISSION", f"Mission en pause : {raison}. Termine proprement ton tour.")
         etat = store.read_etat()
@@ -655,6 +739,7 @@ class TeamRunner:
         if self.stop_path.exists():
             self.stop_path.unlink()
         self.recover_previous_run()
+        self.memory_block = self.load_memory_context()
         etat = store.read_etat()
         etat.update({"mission": "EN_COURS", "coordinateur": "actif"})
         store.write_etat(etat)
@@ -662,6 +747,8 @@ class TeamRunner:
         self.state.started_utc = now_utc()
         self.state.cycle = 0
         self.state.max_cycles = self.settings.max_cycles
+        self.state.memory_enabled = bool(self.settings.memory_enabled)
+        self.state.memory_context_chars = len(self.memory_block or "")
         self.save_state(running=True, exit_reason="", last_error="", last_action="Initialisation")
 
         try:

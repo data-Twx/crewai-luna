@@ -208,6 +208,7 @@
   <div class="topchips">
     <span class="chip violet">MODEL · <b id="modelChip">gpt-6-luna</b></span>
     <span class="chip" id="modeChip">mode · —</span>
+    <span class="chip" id="memoryChip">🧠 mémoire · —</span>
     <span class="chip mint" id="statusPill">● initialisation</span>
   </div>
   <div class="spacer"></div>
@@ -446,6 +447,11 @@
     $('modelChip').textContent = s.model || 'gpt-6-luna';
     const mode = (state.run && state.run.mode) || (s.dry_run ? 'demo' : 'crewai');
     $('modeChip').textContent = 'mode · ' + mode;
+    const memOn = !!s.memoire_activee;
+    const memChip = $('memoryChip');
+    memChip.textContent = '🧠 mémoire · ' + (memOn ? 'on' : 'off');
+    memChip.className = 'chip ' + (memOn ? 'mint' : '');
+    memChip.title = memOn ? ('Base : ' + (s.memoire_db || 'partagée')) : 'Mémoire partagée désactivée (TEAM_MEMORY_ENABLED=false)';
     const st = statusOf(state, run);
     const pill = $('statusPill'); pill.textContent = st.label; pill.className = 'chip ' + st.cls;
     const noProject = state.project_exists === false;

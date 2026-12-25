@@ -48,6 +48,17 @@ class ReassignDecision(BaseModel):
     assigne_a: Literal["agentCodage1", "agentCodage2"]
 
 
+class MemoryNote(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    content: str
+    summary: str = ""
+    tags: list[str] = Field(default_factory=list)
+    kind: str = "note"
+    importance: int = 3
+    scope: str = "project"
+
+
 class CoordinatorDecision(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -58,6 +69,7 @@ class CoordinatorDecision(BaseModel):
     messages: list[OutMessage] = Field(default_factory=list)
     taches_a_annuler: list[str] = Field(default_factory=list)
     reassignations: list[ReassignDecision] = Field(default_factory=list)
+    memoires: list[MemoryNote] = Field(default_factory=list)
     terminer_mission: bool = False
     note: str = ""
 
@@ -96,6 +108,9 @@ class RunState(BaseModel):
     exit_reason: str = ""
     last_error: str = ""
     last_action: str = ""
+    memory_enabled: bool = False
+    memory_context_chars: int = 0
+    memory_last_ref: str = ""
 
 
 def _as_list(value: Any) -> list:
@@ -111,9 +126,25 @@ def _as_list(value: Any) -> list:
 def normalize_coordinator_payload(payload: dict) -> dict:
     """Tolère les variations fréquentes de sortie LLM avant validation Pydantic."""
     data = dict(payload or {})
-    for key in ("taches_a_creer", "revues", "messages", "taches_a_annuler", "reassignations"):
+    for key in ("taches_a_creer", "revues", "messages", "taches_a_annuler", "reassignations", "memoires"):
         data[key] = _as_list(data.get(key))
     data["taches_a_annuler"] = [str(x) for x in data["taches_a_annuler"] if isinstance(x, (str, int))]
+    memories = []
+    for raw in data["memoires"]:
+        if isinstance(raw, dict) and str(raw.get("content", "")).strip():
+            m = dict(raw)
+            m["tags"] = _as_list(m.get("tags"))
+            m["content"] = str(m["content"])
+            m["summary"] = str(m.get("summary", ""))
+            m["kind"] = str(m.get("kind", "note") or "note")
+            try:
+                m["importance"] = max(1, min(int(m.get("importance", 3) or 3), 5))
+            except Exception:
+                m["importance"] = 3
+            if m.get("scope") not in ("project", "global"):
+                m["scope"] = "project"
+            memories.append(m)
+    data["memoires"] = memories
     reass = []
     for raw in data["reassignations"]:
         if isinstance(raw, dict) and raw.get("task_id") and raw.get("assigne_a") in ("agentCodage1", "agentCodage2"):

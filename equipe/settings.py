@@ -35,10 +35,16 @@ class Settings:
     max_file_chars: int = field(default_factory=lambda: int(_env("TEAM_MAX_FILE_CHARS", "60000") or 60000))
     dashboard_host: str = field(default_factory=lambda: _env("DASHBOARD_HOST", "127.0.0.1"))
     dashboard_port: int = field(default_factory=lambda: int(_env("DASHBOARD_PORT", "8787") or 8787))
+    # Mémoire partagée (même base SQLite compressée que le serveur MCP memoire-partagee / OpenCode)
+    memory_enabled: bool = field(default_factory=lambda: _env("TEAM_MEMORY_ENABLED", "true").lower() not in ("0", "false", "no", "non", "off"))
+    memory_db: Path = field(default_factory=lambda: Path(os.environ.get("MEMOIRE_DB") or _env("TEAM_MEMORY_DB", "") or (Path.home() / ".local" / "share" / "opencode" / "memoire_partagee.db")).expanduser())
+    memory_context_chars: int = field(default_factory=lambda: int(_env("TEAM_MEMORY_CONTEXT_CHARS", "2400") or 2400))
+    memory_limit: int = field(default_factory=lambda: int(_env("TEAM_MEMORY_LIMIT", "8") or 8))
     dry_run: bool = False
 
     def __post_init__(self) -> None:
         self.project_dir = Path(self.project_dir).expanduser().resolve()
+        self.memory_db = Path(self.memory_db).expanduser()
         self.base_url = self.base_url.rstrip("/")
 
     @property
@@ -69,4 +75,6 @@ class Settings:
             "dry_run": self.dry_run,
             "api_key_configuree": bool(self.api_key),
             "source_cle": "LLM_API_KEY" if _env("LLM_API_KEY") else ("OPENAI_API_KEY" if _env("OPENAI_API_KEY") else "aucune"),
+            "memoire_activee": bool(self.memory_enabled),
+            "memoire_db": str(self.memory_db) if self.memory_enabled else "",
         }

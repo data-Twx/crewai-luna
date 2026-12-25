@@ -117,7 +117,7 @@ def _call_structured(settings: Settings, *, role: str, goal: str, backstory: str
     raise LLMInvocationError(f"Échec après {settings.max_retries + 1} tentative(s) : {last_error}")
 
 
-def run_coordinator(settings: Settings, store: EquipeStore, cycle: int) -> CoordinatorDecision:
+def run_coordinator(settings: Settings, store: EquipeStore, cycle: int, memoire: str = "") -> CoordinatorDecision:
     return _call_structured(
         settings,
         role="Coordinateur d'équipe logicielle",
@@ -127,7 +127,7 @@ def run_coordinator(settings: Settings, store: EquipeStore, cycle: int) -> Coord
         backstory=("Chef de projet technique expérimenté, rigoureux et juste. Tu ne codes pas : tu planifies, "
                    "découpes, priorises et vérifies. Tu écris toujours un JSON strict et tu ne déclares jamais une "
                    "tâche acceptée si le test a échoué."),
-        description=coordinator_description(store, settings, cycle),
+        description=coordinator_description(store, settings, cycle, memoire=memoire),
         expected_output=coordinator_expected_output(),
         model_cls=CoordinatorDecision,
         normalizer=normalize_coordinator_payload,
@@ -135,7 +135,7 @@ def run_coordinator(settings: Settings, store: EquipeStore, cycle: int) -> Coord
 
 
 def run_coder(settings: Settings, store: EquipeStore, task: TaskSheet, agent: str,
-              attempt: int = 0, feedback: str = "") -> CoderResult:
+              attempt: int = 0, feedback: str = "", memoire: str = "") -> CoderResult:
     role_label = "Agent de codage 1" if agent == "agentCodage1" else "Agent de codage 2"
     result = _call_structured(
         settings,
@@ -145,7 +145,7 @@ def run_coder(settings: Settings, store: EquipeStore, task: TaskSheet, agent: st
         backstory=("Développeur logiciel autonome et méticuleux. Tu respectes strictement les fichiers autorisés, "
                    "tu ne modifies que ce qui est demandé, tu fournis des contenus complets et tu signales "
                    "honnêtement tout blocage ou limite."),
-        description=coder_description(store, settings, task, agent, attempt=attempt, feedback=feedback),
+        description=coder_description(store, settings, task, agent, attempt=attempt, feedback=feedback, memoire=memoire),
         expected_output=coder_expected_output(),
         model_cls=CoderResult,
         normalizer=normalize_coder_payload,

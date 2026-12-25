@@ -121,7 +121,7 @@ class ParsingTests(unittest.TestCase):
 class DemoRunTests(unittest.TestCase):
     def test_demo_end_to_end(self):
         with tempfile.TemporaryDirectory() as tmp:
-            settings = Settings(project_dir=tmp, dry_run=True, max_cycles=12, cycle_pause=0)
+            settings = Settings(project_dir=tmp, dry_run=True, max_cycles=12, cycle_pause=0, memory_enabled=False)
             runner = TeamRunner(settings, EquipeStore(tmp), demo=True)
             code = runner.run(mission="Démo Luna : construire deux modules et leur test d'intégration", fresh=True)
             self.assertEqual(code, 0)

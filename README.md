@@ -10,6 +10,7 @@ Version **Python / CrewAI** de l'équipe de trois agents (1 coordinateur + 2 cod
 - Les **deux codeurs CrewAI** tournent **en parallèle** (threads) sur des tranches disjointes ; le runner applique leurs fichiers uniquement dans les `fichiers_autorises`, exécute commandes et tests dans la racine du projet avec timeout et garde-fous, puis rend la main au coordinateur.
 - Tout l'état vit dans **`.equipe/`** dans le projet cible (`MISSION.md`, `ETAT.md`, `taches/`, `recu/`, `messages/`, `JOURNAL.md`, `RAPPORT_FINAL.md`, `BACKLOG.md`, etc.).
 - Un **dashboard FastAPI** (thème sombre « Luna ») affiche en direct : mission, progression, cartes des 3 agents, kanban des tranches, messages, journal, log du runner, et permet de **lancer / arrêter une mission**. Il se lance **depuis n'importe où** et propose un **sélecteur de répertoire** : parcourir le disque, choisir un dossier existant ou **créer un nouveau répertoire** (simple ou imbriqué) où vivra le projet ; la mission démarre ensuite dans ce dossier.
+- **Mémoire partagée activée par défaut** : le runner lit la mémoire longue durée (`memory_context` projet + mission) au démarrage et l'injecte aux agents, enregistre les faits durables proposés par le coordinateur (`memoires`), puis sauvegarde automatiquement le bilan de mission dans la même base SQLite compressée que le serveur MCP `memoire-partagee` (`~/.local/share/opencode/memoire_partagee.db`). Désactivable par `TEAM_MEMORY_ENABLED=false`.
 - **Aucune clé OpenAI requise** : si `LLM_BASE_URL` pointe vers une passerelle compatible OpenAI qui n'exige pas de clé, un marqueur neutre est envoyé. **`OPENAI_API_KEY` (ou `LLM_API_KEY`) est lue automatiquement si présente** : si `LLM_BASE_URL` est vide, l'endpoint OpenAI par défaut est utilisé ; si `LLM_BASE_URL` est renseigné, la clé part vers cet endpoint.
 - **LangChain** est utilisé pour le préflight de connexion au modèle (`ChatOpenAI` + `ChatPromptTemplate` + `StrOutputParser`), **CrewAI** pour les agents et tâches (`Agent`, `Task`, `Crew`, `Process`, `LLM`).
 - Un **mode démo `--demo`** (cerveau déterministe local, sans LLM ni réseau) permet de voir le dashboard et le protocole vivre de bout en bout.
@@ -99,6 +100,19 @@ Pour un serveur compatible OpenAI local (vLLM, Ollama, LiteLLM, etc.) qui sert `
 
 Autres réglages : `TEAM_MAX_CYCLES=40`, `TEAM_COMMAND_TIMEOUT=120`, `TEAM_CYCLE_PAUSE=0.5`, `TEAM_MAX_FILE_CHARS=60000`, `LLM_TEMPERATURE=0.2`, `LLM_MAX_TOKENS=4096`, `LLM_MAX_RETRIES=2`, `DASHBOARD_HOST=127.0.0.1`, `DASHBOARD_PORT=8787`.
 
+### Mémoire partagée (activée par défaut)
+```dotenv
+TEAM_MEMORY_ENABLED=true                       # false pour désactiver complètement
+MEMOIRE_DB=~/.local/share/opencode/memoire_partagee.db   # même base que memoire_mcp / OpenCode
+TEAM_MEMORY_CONTEXT_CHARS=2400                 # plafond du bloc mémoire injecté dans les prompts
+TEAM_MEMORY_LIMIT=8                            # nombre max d'entrées récupérées
+```
+- Au démarrage d'une mission : le runner appelle `memory_context` (mots-clés de la mission + titre, portée projet + globales) et injecte un bloc plafonné dans les prompts coordinateur et codeurs.
+- Le coordinateur peut renvoyer `memoires` (0 à 3 faits durables par cycle : décisions, conventions, contrats, pièges, recettes de test) ; le runner les enregistre (dédoublonnage, refus des secrets).
+- À la clôture : bilan de mission sauvegardé automatiquement (`kind=mission`, portée projet) et référencé dans `RAPPORT_FINAL.md` ; un blocage sauvegarde un `piege`.
+- Pour inspecter la mémoire depuis la CLI : `../memoire_mcp/.venv/bin/python ../memoire_mcp/memoire.py --project /chemin/projet recent` (ou `stats --compact`).
+- Un souci de mémoire (base inaccessible, disque, secret refusé) n'interrompt jamais la mission : l'événement est consigné dans `JOURNAL.md` et le runner continue.
+
 ---
 
 ## 5. Utilisation (CLI)
@@ -176,12 +190,14 @@ crewai_equipe/
 │   ├── runner.py              # boucle coordinateur ↔ 2 codeurs, garde-fous, clôture
 │   ├── demo_brain.py          # cerveau démo déterministe (--demo)
 │   ├── dashboard.py           # FastAPI : page + API + sélecteur de projet + nano lecture seule (PTY/WS)
+│   ├── memory_store.py        # mémoire partagée compressée (SQLite + raw/zlib/lzma), même base que memoire_mcp
 │   └── web/index.html         # dashboard « Luna Command Center »
 │       web/vendor/            # xterm.js + addon-fit (MIT, servis localement, aucun CDN)
 └── tests/
     ├── test_protocol.py       # store, parsing, settings, garde-fous, démo E2E
     ├── test_crewai_e2e.py     # vrai CrewAI + LangChain contre faux endpoint OpenAI
     ├── test_dashboard.py      # FastAPI TestClient + lancement géré en démo
+    ├── test_memory_integration.py # bilan mission auto, notes coordinateur, secrets refusés, désactivation
     └── fake_llm_server.py     # faux serveur compatible OpenAI pour les tests
 ```
 
@@ -233,8 +249,9 @@ cd crewai_equipe
 - `test_protocol.py` : aller-retour fiche de tâche, chemins autorisés, chevauchements, garde-fous de commandes, messages/journal, résolution de clé (`OPENAI_API_KEY`), parsing JSON, normalisation, **run démo complet 3 tranches**.
 - `test_crewai_e2e.py` : **vrai appel CrewAI + vrai préflight LangChain** contre un faux serveur compatible OpenAI local (sans réseau externe) — vérifie `gpt-6-luna` + sortie `hello luna` / `gpt-6-luna` et mission `TERMINEE`.
 - `test_dashboard.py` : page HTML, `/api/state`, `/api/run/status`, lancement d'une mission démo depuis l'API, **parcours de répertoires, création/sélection d'un nouveau projet et lancement d'une mission dans un autre répertoire créé à la volée**, liste/lecture des fichiers, gardes de chemins et assets xterm locaux.
+- `test_memory_integration.py` : bilan de mission sauvegardé automatiquement et rechargeable via `memory_context`, notes `memoires` du coordinateur enregistrées, secrets refusés proprement, mémoire désactivée sans création de base.
 
-Résultat attendu : `Ran 15 tests ... OK` (les warnings de dépréciation CrewAI sont normaux).
+Résultat attendu : `Ran 18 tests ... OK` (les warnings de dépréciation CrewAI sont normaux).
 
 ---
 
